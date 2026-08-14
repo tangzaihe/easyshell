@@ -1,0 +1,48 @@
+{
+  "name": "easyshell",
+  "version": "0.2.0",
+  "description": "LLM 驱动的智能服务器运维 Agent — CLI + Electron 桌面端",
+  "main": "dist-electron/electron/main.js",
+  "author": "aven7c",
+  "license": "MIT",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "build:electron": "tsc -p tsconfig.electron.json",
+    "build:renderer": "npm run build --prefix renderer",
+    "dev": "concurrently -k -n renderer,electron -c blue,green \"npm run dev:renderer\" \"npm run dev:electron\"",
+    "dev:renderer": "npm run dev --prefix renderer",
+    "dev:electron": "wait-on tcp:5173 && npm run build:electron && cross-env VITE_DEV_SERVER_URL=http://localhost:5173 electron .",
+    "start": "npm run build:electron && electron .",
+    "cli": "npm run build && node dist/cli/index.js",
+    "postinstall": "electron-rebuild -f -o better-sqlite3",
+    "rebuild": "electron-rebuild -f -o better-sqlite3",
+    "dist": "npm run build && npm run build:electron && npm run build:renderer && electron-builder",
+    "test:e2e": "playwright test",
+    "test:e2e:headed": "playwright test --headed"
+  },
+  "dependencies": {
+    "better-sqlite3": "^11.8.0",
+    "chalk": "^4.1.2",
+    "commander": "^12.1.0",
+    "dotenv": "^16.4.7",
+    "openai": "^4.77.0",
+    "ssh2": "^1.16.0",
+    "yaml": "^2.9.0"
+  },
+  "devDependencies": {
+    "@electron/rebuild": "^3.7.1",
+    "@playwright/test": "^1.62.1",
+    "@types/better-sqlite3": "^7.6.12",
+    "@types/node": "^22.10.0",
+    "@types/ssh2": "^1.15.1",
+    "concurrently": "^9.1.0",
+    "cross-env": "^7.0.3",
+    "electron": "^33.4.11",
+    "electron-builder": "^25.1.8",
+    "typescript": "^5.7.3",
+    "wait-on": "^8.0.1"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

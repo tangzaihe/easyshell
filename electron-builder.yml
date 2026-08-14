@@ -1,0 +1,55 @@
+# EasyShell 打包配置
+appId: com.aven7c.easyshell
+productName: EasyShell
+copyright: Copyright © 2026 aven7c
+
+directories:
+  output: release
+  buildResources: build
+
+files:
+  - dist-electron/**/*
+  - renderer/dist/**/*
+  - package.json
+  - "!src/**/*"
+  - "!electron/**/*.ts"
+  - "!renderer/src/**/*"
+  - "!playbooks/**/*"
+  - "!docs/**/*"
+
+asarUnpack:
+  - node_modules/better-sqlite3/**/*
+
+win:
+  target:
+    - nsis
+  artifactName: ${productName}-Setup-${version}.${ext}
+
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: always
+  shortcutName: EasyShell
+
+mac:
+  target:
+    - dmg
+  category: public.app-category.developer-tools
+  artifactName: ${productName}-${version}.${ext}
+
+dmg:
+  title: ${productName} ${version}
+  contents:
+    - x: 130
+      y: 220
+    - x: 410
+      y: 220
+      type: link
+      path: /Applications
+
+linux:
+  target:
+    - AppImage
+  category: Utility
+
+npmRebuild: true

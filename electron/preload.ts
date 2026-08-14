@@ -1,0 +1,118 @@
+/**
+ * Preload 桥接
+ * 通过 contextBridge 安全暴露 IPC API 给渲染进程
+ * 安全配置:contextIsolation=true, nodeIntegration=false, sandbox=false
+ */
+import { contextBridge, ipcRenderer, IpcRendererEvent } from 'electron';
+
+export interface ServerCreateInput {
+  name: string;
+  host: string;
+  port: number;
+  username: string;
+  authType: 'password' | 'privateKey' | 'privateKeyPath';
+  password?: string;
+  privateKey?: string;
+  privateKeyPath?: string;
+  passphrase?: string;
+  description?: string;
+  tags?: string;
+}
+
+export interface LLMCreateInput {
+  name: string;
+  provider: string;
+  baseURL: string;
+  apiKey?: string;
+  model: string;
+  temperature?: number;
+  maxTokens?: number;
+}
+
+export interface AgentStartParams {
+  sessionId?: string;
+  serverId: number | null;
+  input: string;
+}
+
+export interface AgentEvent {
+  type: 'thinking' | 'tool_call' | 'tool_result' | 'message' | 'done' | 'error';
+  sessionId: string;
+  iteration?: number;
+  tool?: string;
+  args?: Record<string, unknown>;
+  result?: { success: boolean; output?: string; error?: string };
+  durationMs?: number;
+  content?: string;
+  error?: string;
+}
+
+const api = {
+  server: {
+    list: () => ipcRenderer.invoke('server:list'),
+    get: (name: string) => ipcRenderer.invoke('server:get', name),
+    create: (data: ServerCreateInput) => ipcRenderer.invoke('server:create', data),
+    update: (name: string, data: Partial<ServerCreateInput>) =>
+      ipcRenderer.invoke('server:update', name, data),
+    delete: (name: string) => ipcRenderer.invoke('server:delete', name),
+    test: (name: string) => ipcRenderer.invoke('server:test', name),
+    listDir: (name: string, remotePath: string) =>
+      ipcRenderer.invoke('server:listDir', name, remotePath),
+    readFile: (name: string, remotePath: string) =>
+      ipcRenderer.invoke('server:readFile', name, remotePath),
+    writeFile: (name: string, remotePath: string, content: string) =>
+      ipcRenderer.invoke('server:writeFile', name, remotePath, content),
+    getNotes: (serverId: number) => ipcRenderer.invoke('server:getNotes', serverId),
+    saveNotes: (serverId: number, content: string) =>
+      ipcRenderer.invoke('server:saveNotes', serverId, content),
+    getKnowledge: (serverId: number) => ipcRenderer.invoke('server:getKnowledge', serverId),
+    getProfile: (serverId: number) => ipcRenderer.invoke('server:getProfile', serverId),
+  },
+  terminal: {
+    start: (serverId: number, cols: number, rows: number) =>
+      ipcRenderer.invoke('terminal:start', serverId, cols, rows),
+    input: (serverId: number, data: string) =>
+      ipcRenderer.invoke('terminal:input', serverId, data),
+    resize: (serverId: number, cols: number, rows: number) =>
+      ipcRenderer.invoke('terminal:resize', serverId, cols, rows),
+    kill: (serverId: number) => ipcRenderer.invoke('terminal:kill', serverId),
+    onData: (cb: (serverId: number, data: string) => void) => {
+      const listener = (_e: IpcRendererEvent, serverId: number, data: string) =>
+        cb(serverId, data);
+      ipcRenderer.on('terminal:onData', listener);
+      return () => ipcRenderer.removeListener('terminal:onData', listener);
+    },
+    onExit: (cb: (serverId: number, code: number, error?: string) => void) => {
+      const listener = (_e: IpcRendererEvent, serverId: number, code: number, error?: string) =>
+        cb(serverId, code, error);
+      ipcRenderer.on('terminal:onExit', listener);
+      return () => ipcRenderer.removeListener('terminal:onExit', listener);
+    },
+  },
+  agent: {
+    start: (params: AgentStartParams) => ipcRenderer.invoke('agent:start', params),
+    abort: () => ipcRenderer.invoke('agent:abort'),
+    onEvent: (cb: (event: AgentEvent) => void) => {
+      const listener = (_e: IpcRendererEvent, event: AgentEvent) => cb(event);
+      ipcRenderer.on('agent:event', listener);
+      return () => ipcRenderer.removeListener('agent:event', listener);
+    },
+    history: (sessionId: string) => ipcRenderer.invoke('agent:history', sessionId),
+    sessions: () => ipcRenderer.invoke('agent:sessions'),
+    deleteSession: (sessionId: string) =>
+      ipcRenderer.invoke('agent:deleteSession', sessionId),
+  },
+  llm: {
+    list: () => ipcRenderer.invoke('llm:list'),
+    create: (data: LLMCreateInput) => ipcRenderer.invoke('llm:create', data),
+    update: (id: number, data: Partial<LLMCreateInput>) =>
+      ipcRenderer.invoke('llm:update', id, data),
+    delete: (id: number) => ipcRenderer.invoke('llm:delete', id),
+    activate: (id: number) => ipcRenderer.invoke('llm:activate', id),
+    active: () => ipcRenderer.invoke('llm:active'),
+  },
+};
+
+export type IpcApi = typeof api;
+
+contextBridge.exposeInMainWorld('api', api);

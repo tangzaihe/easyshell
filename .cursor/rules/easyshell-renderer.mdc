@@ -1,0 +1,13 @@
+---
+description: EasyShell renderer (React) UI conventions
+globs: renderer/**/*.{tsx,ts,css}
+alwaysApply: false
+---
+
+# Renderer
+
+- Stack: React 18, Ant Design 5, zustand (`renderer/src/stores`), xterm in `TerminalPanel`.
+- Layout: three panes in `App.tsx` — ServerPanel | TerminalPanel | AgentPanel + StatusBar. Preserve dark theme (`#1e1e1e`).
+- Talk to main process only via `window.api` (typed in renderer types / preload). No Node APIs in renderer.
+- Prefer extending existing components/modals over new card-heavy layouts.
+- Keep state in zustand store when shared across panes; local `useState` for modal-only UI.

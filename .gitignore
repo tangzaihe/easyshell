@@ -1,0 +1,57 @@
+# dependencies
+node_modules/
+dist/
+dist-electron/
+renderer/node_modules/
+renderer/dist/
+
+# build output
+release/
+out/
+
+# env & secrets
+.env
+.env.*
+!.env.example
+easyshell.config.yaml
+
+# local SQLite / runtime data
+*.db
+*.db-shm
+*.db-wal
+
+# logs
+*.log
+npm-debug.log*
+
+# OS
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# IDE / editors
+.idea/
+*.iml
+.vscode/
+*.swp
+*.swo
+*~
+
+# local AI / MCP tooling (keep shared Cursor rules)
+.claude/
+.mcp.json
+.cursor/*
+!.cursor/rules/
+!.cursor/rules/**
+
+# TypeScript
+*.tsbuildinfo
+
+# playwright
+test-results/
+playwright-report/
+blob-report/
+playwright/.cache/
+
+# accidental dumps / local notes
+markDown*.md

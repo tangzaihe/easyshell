@@ -22,8 +22,12 @@ LLM-driven server ops agent: **CLI + Electron desktop**. Product name is **EasyS
 npm install && npm install --prefix renderer   # deps (+ electron-rebuild for better-sqlite3)
 npm run dev                                    # Vite :5173 + Electron
 npm run cli -- --server <name>                 # CLI REPL (needs easyshell.config.yaml)
+npm run test:unit                             # core tests (mock SSH / stub LLM / temp SQLite)
+npm run test:e2e                              # Playwright Electron smoke (lab)
 npm run dist                                   # package with electron-builder
 ```
+
+See `docs/testing-framework.md` and `.cursor/skills/easyshell-testing`.
 
 CLI config: copy `easyshell.config.example.yaml` → `easyshell.config.yaml`. Env overrides: `EASYSHELL_LLM_API_KEY` / `_BASE_URL` / `_MODEL` / `_PROVIDER`.
 
@@ -49,6 +53,7 @@ Defined in `src/types/index.ts`: `LLMConfig`, `SSHConfig`, `ServerProfile`, `Sma
 | `docs/design-desktop-mvp.md` | Desktop MVP / IPC / layout |
 | `docs/design-context-compression.md` | Token compression |
 | `docs/design-server-memory.md` | Server knowledge / notes |
+| `docs/testing-framework.md` | Automated test framework (vitest / mocks) |
 | `docs/design-web-ui.md` | Future web UI (not current) |
 
 ## Out of scope / caution

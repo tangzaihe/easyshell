@@ -11,6 +11,8 @@ import { registerSSHTools } from '../../src/tools/ssh-tools';
 import { registerDiagnosticsTools } from '../../src/tools/diagnostics';
 import { AgentMessage, LLMConfig } from '../../src/types';
 import { serverRecordToProfile, serverRecordToSSHConfig } from '../util';
+import { shouldArchiveOps, summarizeOpsEvent } from '../memory/ops-summarizer';
+import { ensureServerProfile, upsertProfileFromSysInfo } from '../memory/profile-collector';
 
 registerSSHTools();
 registerDiagnosticsTools();
@@ -62,6 +64,11 @@ export function registerAgentIpc(
     // 3. 工具上下文
     const sshManager = server ? pool.acquire(serverRecordToSSHConfig(server)) : undefined;
 
+    // 3.5 画像:缺失或过期时后台采集(不阻塞首轮对话)
+    if (server && sshManager) {
+      void ensureServerProfile(db, server.id, sshManager);
+    }
+
     // 4. 历史压缩 + 服务器记忆
     const rawHistory = db.listMessages(sessionId).map(toAgentMessage);
     const compressor = new ContextCompressor();
@@ -96,15 +103,24 @@ export function registerAgentIpc(
             success: result.success,
             durationMs,
           });
+
+          if (server) {
+            if (tool === 'sys_info') {
+              upsertProfileFromSysInfo(db, server.id, args, result);
+            }
+            if (shouldArchiveOps(tool)) {
+              db.addOpsLog(
+                server.id,
+                summarizeOpsEvent({ tool, args, result, sessionId }),
+                'agent',
+              );
+              db.cleanOldOpsLogs(server.id, 30);
+            }
+          }
         },
         onAssistantMessage: (content) => {
           sendEvent({ type: 'message', sessionId: sessionId!, content });
           db.insertMessage({ sessionId: sessionId!, role: 'assistant', content });
-          // 记忆:自动归档运维日志
-          if (server && content) {
-            db.addOpsLog(server.id, `[会话 ${sessionId!.slice(0, 8)}] ${content.slice(0, 200)}`, 'agent');
-            db.cleanOldOpsLogs(server.id, 50);
-          }
         },
       },
       { server: server ? serverRecordToProfile(server) : undefined, sshManager },

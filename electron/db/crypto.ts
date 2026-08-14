@@ -2,15 +2,30 @@
  * 敏感数据加密
  * 使用 Electron safeStorage API:
  *   macOS → Keychain / Windows → DPAPI / Linux → libsecret
- * 非 Electron 环境(纯 Node)fallback 到 Base64,仅开发用,不具备安全性
+ * 非 Electron 环境(纯 Node / 单测)fallback 到 Base64,仅开发用,不具备安全性
  */
-import { safeStorage } from 'electron';
-
 const BASE64_PREFIX = 'b64:';
+
+type SafeStorageLike = {
+  isEncryptionAvailable: () => boolean;
+  encryptString: (plain: string) => Buffer;
+  decryptString: (encrypted: Buffer) => string;
+};
+
+function getSafeStorage(): SafeStorageLike | null {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const electron = require('electron') as { safeStorage?: SafeStorageLike };
+    return electron.safeStorage ?? null;
+  } catch {
+    return null;
+  }
+}
 
 export function isEncryptionAvailable(): boolean {
   try {
-    return safeStorage.isEncryptionAvailable();
+    const ss = getSafeStorage();
+    return !!ss?.isEncryptionAvailable();
   } catch {
     return false;
   }
@@ -20,7 +35,7 @@ export function isEncryptionAvailable(): boolean {
 export function encryptText(plain?: string | null): Buffer | null {
   if (!plain) return null;
   if (isEncryptionAvailable()) {
-    return safeStorage.encryptString(plain);
+    return getSafeStorage()!.encryptString(plain);
   }
   return Buffer.from(BASE64_PREFIX + Buffer.from(plain, 'utf-8').toString('base64'), 'utf-8');
 }
@@ -30,7 +45,7 @@ export function decryptText(encrypted?: Buffer | null): string {
   if (!encrypted || encrypted.length === 0) return '';
   if (isEncryptionAvailable()) {
     try {
-      return safeStorage.decryptString(encrypted);
+      return getSafeStorage()!.decryptString(encrypted);
     } catch {
       // 可能由非加密环境写入
       return '';

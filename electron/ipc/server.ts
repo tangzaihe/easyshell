@@ -5,6 +5,7 @@ import { BrowserWindow, IpcMain } from 'electron';
 import { DatabaseManager, ServerInput } from '../db/manager';
 import { SSHPool } from '../../src/ssh/manager';
 import { serverRecordToSSHConfig } from '../util';
+import { ensureServerProfile } from '../memory/profile-collector';
 
 export function registerServerIpc(
   ipc: IpcMain,
@@ -38,6 +39,8 @@ export function registerServerIpc(
     const conn = pool.acquire(serverRecordToSSHConfig(rec));
     try {
       await conn.connect();
+      // 连接成功后异步刷新画像(不阻塞测试结果)
+      void ensureServerProfile(db, rec.id, conn);
       return { success: true, message: `连接成功 (${rec.host}:${rec.port})` };
     } catch (err) {
       return { success: false, error: err instanceof Error ? err.message : String(err) };

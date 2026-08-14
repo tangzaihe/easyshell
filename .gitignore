@@ -53,5 +53,8 @@ playwright-report/
 blob-report/
 playwright/.cache/
 
+# vitest
+coverage/
+
 # accidental dumps / local notes
 markDown*.md

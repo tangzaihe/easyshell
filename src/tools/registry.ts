@@ -1,7 +1,9 @@
 /**
  * 工具注册表(全局单例)
  * 提供工具的注册、查询、批量注册与安全执行(异常自动捕获)
+ * 执行前经 CommandPolicyGate 拦截 deny 黑名单
  */
+import { evaluatePolicy, formatDenyError } from '../safety';
 import {
   RegisteredTool,
   ToolContext,
@@ -52,7 +54,12 @@ class ToolRegistry {
     return [...this.tools.keys()];
   }
 
-  /** 执行工具,异常自动捕获为失败结果 */
+  /** 清空注册表(仅供自动化测试隔离用例) */
+  reset(): void {
+    this.tools.clear();
+  }
+
+  /** 执行工具,异常自动捕获为失败结果；deny 黑名单在 executor 之前硬拦截 */
   async execute(
     name: string,
     args: Record<string, unknown>,
@@ -62,6 +69,22 @@ class ToolRegistry {
     if (!tool) {
       return { success: false, error: `未知工具: ${name}` };
     }
+
+    const decision = evaluatePolicy(name, args);
+    if (decision.level === 'deny') {
+      return {
+        success: false,
+        error: formatDenyError(decision),
+        data: {
+          blocked: true,
+          ruleId: decision.ruleId,
+          level: 'deny',
+          reason: decision.reason,
+          matchedCommand: decision.matchedCommand,
+        },
+      };
+    }
+
     try {
       return await tool.executor(args, context);
     } catch (err) {

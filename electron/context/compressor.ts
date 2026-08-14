@@ -2,11 +2,11 @@
  * 上下文压缩器(四层确定性压缩,无额外 LLM 调用)
  *
  * L1 工具输出压缩  — 超长工具输出按「头部 + 摘要标记 + 尾部」截断
- * L2 轮次摘要      — 每条 tool 消息压缩为单行状态摘要
  * L3 滑动窗口      — 仅保留最近 N 条消息
+ * L2 轮次摘要      — 窗口内除最近 R 条 tool 外压缩为单行;窗口外全部单行化
  * L4 早期压实      — 窗口外的早期轮次合并为一行行文字摘要
  *
- * 目标:降低 LLM token 消耗 60%+,完全确定性、无 LLM 调用
+ * 目标:降低 LLM token 消耗,同时保留近期工具细节供跨轮追问
  */
 import { AgentMessage } from '../../src/types';
 
@@ -19,6 +19,8 @@ export interface CompressionOptions {
   maxMessageChars?: number;
   /** 每多少条早期消息压实成一个摘要行,默认 8 */
   earlyCompactionEvery?: number;
+  /** 窗口内保留完整内容(仅 L1)的最近 tool 条数,默认 8 */
+  keepRecentToolFull?: number;
 }
 
 export interface CompressStats {
@@ -42,6 +44,7 @@ const DEFAULT_OPTIONS: Required<CompressionOptions> = {
   maxToolOutputChars: 2000,
   maxMessageChars: 4000,
   earlyCompactionEvery: 8,
+  keepRecentToolFull: 8,
 };
 
 export class ContextCompressor {
@@ -55,21 +58,26 @@ export class ContextCompressor {
     const originalChars = totalChars(messages);
 
     // L1: 全局工具输出 / 用户消息压缩
-    let msgs = messages.map((m) => this.compressMessage(m));
+    const afterL1 = messages.map((m) => this.compressMessage(m));
 
-    // L2: 轮次摘要 —— tool 消息压缩为单行状态
-    msgs = msgs.map((m) => this.summarizeToolMessage(m));
+    // L3: 滑动窗口
+    const splitAt = Math.max(0, afterL1.length - this.options.maxWindowSize);
+    const earlyMsgs = afterL1.slice(0, splitAt);
+    let windowMsgs = afterL1.slice(splitAt);
 
-    // L3 + L4: 滑动窗口 + 早期压实
-    const windowMsgs = msgs.slice(Math.max(0, msgs.length - this.options.maxWindowSize));
-    const earlyMsgs = msgs.slice(0, Math.max(0, msgs.length - this.options.maxWindowSize));
-    const summary = this.compactEarly(earlyMsgs);
+    // L2: 窗口外全部 tool 单行化;窗口内仅压缩「非最近 R 条」tool
+    const earlyForSummary = earlyMsgs.map((m) => this.summarizeToolMessage(m));
+    windowMsgs = this.applyL2InWindow(windowMsgs);
+
+    // L4: 早期压实(基于已单行化的 early)
+    const summary = this.compactEarly(earlyForSummary);
 
     const compressedChars = totalChars(windowMsgs) + summary.length;
     const compressedCount = windowMsgs.length + (summary ? 1 : 0);
-    const savedPercent = originalChars === 0
-      ? 0
-      : Math.round(((originalChars - compressedChars) / originalChars) * 100);
+    const savedPercent =
+      originalChars === 0
+        ? 0
+        : Math.round(((originalChars - compressedChars) / originalChars) * 100);
 
     return {
       messages: windowMsgs,
@@ -82,6 +90,20 @@ export class ContextCompressor {
         savedPercent,
       },
     };
+  }
+
+  /** 窗口内:最近 keepRecentToolFull 条 tool 保留 L1 结果,更早的 tool 做单行摘要 */
+  private applyL2InWindow(windowMsgs: AgentMessage[]): AgentMessage[] {
+    const keep = this.options.keepRecentToolFull;
+    const toolIndexes: number[] = [];
+    windowMsgs.forEach((m, i) => {
+      if (m.role === 'tool') toolIndexes.push(i);
+    });
+    const keepSet = new Set(toolIndexes.slice(-keep));
+    return windowMsgs.map((m, i) => {
+      if (m.role !== 'tool' || keepSet.has(i)) return m;
+      return this.summarizeToolMessage(m);
+    });
   }
 
   /** L1:超长内容截断(保留头部 + 标记 + 尾部) */

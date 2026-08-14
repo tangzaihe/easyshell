@@ -403,35 +403,61 @@ export class DatabaseManager {
       });
   }
 
-  /** 追加一条运维日志(key 取当前时间戳,避免覆盖) */
+  /** 追加一条运维日志(key 取时间戳+短随机,避免同毫秒覆盖) */
   addOpsLog(serverId: number, content: string, source = 'agent'): void {
-    const key = new Date().toISOString();
+    const key = `${new Date().toISOString()}-${randomUUID().slice(0, 8)}`;
     this.upsertKnowledge({ serverId, category: 'ops_log', key, content, source });
   }
 
-  getKnowledgeSummary(serverId: number): string {
-    const rows = this.db
+  getKnowledgeContent(serverId: number, category: string, key: string): string | undefined {
+    const row = this.db
       .prepare(
-        'SELECT category, key, content FROM server_knowledge WHERE server_id=? ORDER BY category, id',
+        `SELECT content FROM server_knowledge WHERE server_id=? AND category=? AND key=?`,
       )
-      .all(serverId) as unknown as Array<Record<string, unknown>>;
+      .get(serverId, category, key) as { content: string } | undefined;
+    return row?.content;
+  }
 
-    const profile = rows.filter((r) => r.category === 'profile');
-    const ops = rows.filter((r) => r.category === 'ops_log');
-    const notes = rows.filter((r) => r.category === 'user_notes');
+  /**
+   * 组装注入 Agent 的知识档案:
+   * 用户备注(全量) → 系统画像(全量,隐藏 collected_at) → 近期运维(限流)
+   */
+  getKnowledgeSummary(serverId: number, recentOpsLimit = 10): string {
+    const notes = this.db
+      .prepare(
+        `SELECT content FROM server_knowledge
+         WHERE server_id=? AND category='user_notes' ORDER BY id`,
+      )
+      .all(serverId) as Array<{ content: string }>;
+
+    const profile = this.db
+      .prepare(
+        `SELECT key, content FROM server_knowledge
+         WHERE server_id=? AND category='profile' AND key!='collected_at' ORDER BY id`,
+      )
+      .all(serverId) as Array<{ key: string; content: string }>;
+
+    const ops = this.db
+      .prepare(
+        `SELECT content FROM server_knowledge
+         WHERE server_id=? AND category='ops_log'
+         ORDER BY id DESC LIMIT ?`,
+      )
+      .all(serverId, recentOpsLimit) as Array<{ content: string }>;
 
     const parts: string[] = [];
+    if (notes.length > 0) {
+      parts.push('## 用户备注');
+      for (const r of notes) parts.push(`- ${r.content}`);
+    }
     if (profile.length > 0) {
       parts.push('## 系统画像');
       for (const r of profile) parts.push(`- ${r.key}: ${r.content}`);
     }
     if (ops.length > 0) {
       parts.push('## 近期运维记录');
-      for (const r of ops) parts.push(`- ${r.content}`);
-    }
-    if (notes.length > 0) {
-      parts.push('## 用户备注');
-      for (const r of notes) parts.push(`- ${r.content}`);
+      // 查询为新→旧,注入时改为旧→新更符合阅读习惯
+      for (const r of [...ops].reverse()) parts.push(`- ${r.content}`);
     }
     return parts.join('\n');
   }
@@ -467,7 +493,7 @@ export class DatabaseManager {
     return !!row;
   }
 
-  cleanOldOpsLogs(serverId: number, keepCount = 50): void {
+  cleanOldOpsLogs(serverId: number, keepCount = 30): void {
     this.db
       .prepare(
         `DELETE FROM server_knowledge

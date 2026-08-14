@@ -82,8 +82,10 @@ export async function executePlaybook(
 
     if (result.success) {
       callbacks?.onStepComplete?.(step, i, result);
+      stepResults.push({ step, index: i, result });
     } else {
       callbacks?.onStepFailed?.(step, i, result);
+      stepResults.push({ step, index: i, result });
       const strategy = step.onError ?? 'abort';
       if (strategy === 'abort') {
         return {
@@ -95,8 +97,6 @@ export async function executePlaybook(
       }
       // continue:继续下一步
     }
-
-    stepResults.push({ step, index: i, result });
   }
 
   return { success: true, playbook: playbook.name, stepResults };

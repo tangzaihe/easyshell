@@ -16,9 +16,14 @@
     "cli": "npm run build && node dist/cli/index.js",
     "postinstall": "electron-rebuild -f -o better-sqlite3",
     "rebuild": "electron-rebuild -f -o better-sqlite3",
+    "rebuild:node": "npm rebuild better-sqlite3",
     "dist": "npm run build && npm run build:electron && npm run build:renderer && electron-builder",
+    "test": "npm run test:unit",
+    "test:unit": "npm run rebuild:node && vitest run && npm run rebuild",
+    "test:unit:watch": "vitest",
     "test:e2e": "playwright test",
-    "test:e2e:headed": "playwright test --headed"
+    "test:e2e:headed": "playwright test --headed",
+    "test:all": "npm run test:unit && npm run test:e2e"
   },
   "dependencies": {
     "better-sqlite3": "^11.8.0",
@@ -40,6 +45,7 @@
     "electron": "^33.4.11",
     "electron-builder": "^25.1.8",
     "typescript": "^5.7.3",
+    "vitest": "^3.2.7",
     "wait-on": "^8.0.1"
   },
   "engines": {

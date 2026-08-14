@@ -158,10 +158,17 @@ export interface LLMResponse {
 }
 
 /** Agent 引擎选项(回调 + 配置) */
+/** 可注入的 LLM 聊天接口(便于单测 stub,无需真实网络) */
+export interface LLMChat {
+  chat(messages: AgentMessage[], tools?: ToolDefinition[]): Promise<LLMResponse>;
+}
+
 export interface AgentEngineOptions {
   maxIterations?: number;
   systemPrompt?: string;
   tools?: string[];
+  /** 注入自定义 LLM(如 StubLLM);缺省使用 LLMProvider(config) */
+  llm?: LLMChat;
   onThinking?: (iteration: number) => void;
   onToolCall?: (tool: string, args: Record<string, unknown>) => void;
   onToolResult?: (
@@ -184,6 +191,15 @@ export interface KnowledgeEntry {
   key: string;
   content: string;
   source?: string;
+}
+
+/** 结构化运维记忆(落库前可先序列化为单行文本) */
+export interface OpsLogEntry {
+  at: string;
+  tool: string;
+  success: boolean;
+  summary: string;
+  sessionId?: string;
 }
 
 export type ServerAuthType = 'password' | 'privateKey' | 'privateKeyPath';

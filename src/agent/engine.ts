@@ -10,6 +10,7 @@ import {
   AgentEngineOptions,
   AgentMessage,
   AgentResult,
+  LLMChat,
   LLMConfig,
   ServerProfile,
   ToolContext,
@@ -28,6 +29,7 @@ const DEFAULT_SYSTEM_PROMPT = `你是一个专业的服务器运维智能助手(
 - 工具执行失败时分析原因并尝试替代方案,不要盲目重试。
 
 安全原则:
+- 系统已启用命令黑名单硬拦截:命中策略的操作会被直接拒绝,不会在远程执行;
 - 不执行可能导致数据丢失的操作(如未经确认的 rm -rf);
 - 不修改操作系统关键文件;
 - 不执行任何恶意操作;
@@ -43,7 +45,7 @@ export interface KnowledgeBundle {
 }
 
 export class AgentEngine extends EventEmitter {
-  private llm: LLMProvider;
+  private llm: LLMChat;
   private options: AgentEngineOptions;
   private toolContext: ToolContext;
   private aborted = false;
@@ -54,7 +56,7 @@ export class AgentEngine extends EventEmitter {
     toolContext: ToolContext = {},
   ) {
     super();
-    this.llm = new LLMProvider(config);
+    this.llm = options.llm ?? new LLMProvider(config);
     this.options = options;
     this.toolContext = toolContext;
   }

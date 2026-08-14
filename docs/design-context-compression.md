@@ -11,9 +11,11 @@ Agent 多轮对话中,工具输出(日志、进程列表、系统信息)可能�
 | 层 | 名称 | 做法 | 效果 |
 |----|------|------|------|
 | L1 | 工具输出压缩 | 超长 tool 消息按「头部 70% + 截断标记 + 尾部 30%」截断;用户消息超长截断 | 单条上限 2000 字符 |
-| L2 | 轮次摘要 | 每条 tool 消息压缩为单行状态:`[工具结果 成功] (N字符) preview…` | 保留 tool_call_id 结构 |
 | L3 | 滑动窗口 | 仅保留最近 N 条消息(默认 20) | 常量级请求体 |
+| L2 | 轮次摘要 | 窗口外 tool 全部单行化;窗口内仅压缩「非最近 R 条」tool(默认 R=8) | 近期细节可追问 |
 | L4 | 早期压实 | 窗口外的早期轮次合并为一行行摘要(用户提问/工具次数/结论) | 早期历史降为数百字符 |
+
+执行顺序:**L1 → L3 切窗 → L2 → L4**。
 
 ## 结构合法性保证
 
@@ -28,6 +30,7 @@ interface CompressionOptions {
   maxToolOutputChars?: number;   // 默认 2000
   maxMessageChars?: number;      // 默认 4000
   earlyCompactionEvery?: number; // 默认 8
+  keepRecentToolFull?: number;   // 默认 8,窗口内保留完整 tool 输出条数
 }
 
 interface CompressResult {

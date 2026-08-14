@@ -1,0 +1,152 @@
+/**
+ * 命令安全策略闸门：评估工具调用是否命中 deny 黑名单
+ */
+import { getBuiltinDenyRules, AUTHORIZED_KEYS_PATH_RE } from './builtin-rules';
+import { commandMatchTexts, matchesAny, normalizeCommand, whenMatches } from './matcher';
+import { PolicyDecision, PolicyRule, RiskLevel } from './types';
+
+const LEVEL_RANK: Record<RiskLevel, number> = {
+  allow: 0,
+  confirm: 1,
+  deny: 2,
+};
+
+const PATH_ARG_FIELDS = ['path', 'remote_path', 'local_path'];
+
+let extraRules: PolicyRule[] = [];
+
+/** 测试或运行时追加规则（用户自定义后续再接存储） */
+export function setExtraPolicyRules(rules: PolicyRule[]): void {
+  extraRules = [...rules];
+}
+
+export function clearExtraPolicyRules(): void {
+  extraRules = [];
+}
+
+export function listActiveDenyRules(): PolicyRule[] {
+  return [...getBuiltinDenyRules(), ...extraRules.filter((r) => r.enabled !== false && r.level === 'deny')];
+}
+
+function ruleAppliesToTool(rule: PolicyRule, toolName: string): boolean {
+  const tools = rule.tools?.length ? rule.tools : ['ssh_exec'];
+  return tools.includes('*') || tools.includes(toolName);
+}
+
+function decideWorse(a: PolicyDecision, b: PolicyDecision): PolicyDecision {
+  return LEVEL_RANK[b.level] > LEVEL_RANK[a.level] ? b : a;
+}
+
+function matchPatternRule(
+  rule: PolicyRule,
+  toolName: string,
+  args: Record<string, unknown>,
+): PolicyDecision | null {
+  if (!rule.pattern) return null;
+  if (toolName === 'ssh_exec') {
+    const command = String(args.command ?? '');
+    if (!command.trim()) return null;
+    const texts =
+      rule.matchSegments === false
+        ? [normalizeCommand(command)]
+        : commandMatchTexts(command);
+    const hit = matchesAny(texts, rule.pattern);
+    if (!hit) return null;
+    return {
+      level: rule.level,
+      ruleId: rule.id,
+      reason: rule.reason,
+      matchedCommand: hit,
+    };
+  }
+
+  // 非 ssh_exec：对路径类参数做 pattern 匹配（少见）
+  for (const field of PATH_ARG_FIELDS) {
+    const val = args[field];
+    if (typeof val === 'string' && matchesAny([val], rule.pattern)) {
+      return {
+        level: rule.level,
+        ruleId: rule.id,
+        reason: rule.reason,
+        matchedCommand: val,
+      };
+    }
+  }
+  return null;
+}
+
+function matchWhenRule(
+  rule: PolicyRule,
+  toolName: string,
+  args: Record<string, unknown>,
+): PolicyDecision | null {
+  if (!rule.when) return null;
+  if (!whenMatches(rule.when, args, PATH_ARG_FIELDS)) return null;
+  return {
+    level: rule.level,
+    ruleId: rule.id,
+    reason: rule.reason,
+  };
+}
+
+/** 任意用户 home 下的 authorized_keys 写入 */
+function matchAuthorizedKeysPath(
+  toolName: string,
+  args: Record<string, unknown>,
+): PolicyDecision | null {
+  if (toolName !== 'ssh_write_file' && toolName !== 'ssh_upload') return null;
+  for (const field of ['path', 'remote_path']) {
+    const val = args[field];
+    if (typeof val === 'string' && AUTHORIZED_KEYS_PATH_RE.test(val.replace(/\\/g, '/'))) {
+      return {
+        level: 'deny',
+        ruleId: 'deny.ssh.authorized_keys.path',
+        reason: '禁止写入 authorized_keys',
+        matchedCommand: val,
+      };
+    }
+  }
+  return null;
+}
+
+/**
+ * 评估工具调用风险。
+ * MVP 仅强制 deny；confirm 规则若存在暂视为 allow（待确认基建落地后再拦截）。
+ */
+export function evaluatePolicy(
+  toolName: string,
+  args: Record<string, unknown>,
+  rules?: PolicyRule[],
+): PolicyDecision {
+  const active = (rules ?? [...getBuiltinDenyRules(), ...extraRules]).filter(
+    (r) => r.enabled !== false,
+  );
+
+  let decision: PolicyDecision = { level: 'allow' };
+
+  const ak = matchAuthorizedKeysPath(toolName, args);
+  if (ak) decision = decideWorse(decision, ak);
+
+  for (const rule of active) {
+    if (!ruleAppliesToTool(rule, toolName)) continue;
+
+    const fromPattern = matchPatternRule(rule, toolName, args);
+    if (fromPattern) decision = decideWorse(decision, fromPattern);
+
+    const fromWhen = matchWhenRule(rule, toolName, args);
+    if (fromWhen) decision = decideWorse(decision, fromWhen);
+  }
+
+  // MVP：confirm 尚未接入，降级为 allow（不阻断）
+  if (decision.level === 'confirm') {
+    return { level: 'allow' };
+  }
+
+  return decision;
+}
+
+export function formatDenyError(decision: PolicyDecision): string {
+  const id = decision.ruleId ?? 'deny';
+  const reason = decision.reason ?? '命中安全黑名单';
+  return `命令被安全策略拦截 [${id}]: ${reason}`;
+}

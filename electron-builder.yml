@@ -34,6 +34,8 @@ win:
   target:
     - nsis
   artifactName: ${productName}-Setup-${version}.${ext}
+  # 无代码签名证书。winCodeSign 解压需要创建符号链接，普通用户权限会失败。
+  signAndEditExecutable: false
 
 nsis:
   oneClick: false

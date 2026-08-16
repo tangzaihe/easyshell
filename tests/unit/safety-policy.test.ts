@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   clearExtraPolicyRules,
   evaluatePolicy,
+  evaluatePolicyStrict,
   formatDenyError,
   normalizeCommand,
   setExtraPolicyRules,
@@ -165,5 +166,28 @@ describe('toolRegistry deny 硬拦截', () => {
     expect(r.success).toBe(false);
     expect(r.error).toMatch(/deny\.process\.kill\.init/);
     expect(ssh.execCalls).toHaveLength(0);
+  });
+});
+
+describe('evaluatePolicyStrict（命令卡，保留 confirm）', () => {
+  it('诊断命令 allow', () => {
+    expect(evaluatePolicyStrict('ssh_exec', { command: 'df -h' }).level).toBe('allow');
+    expect(evaluatePolicyStrict('ssh_exec', { command: 'systemctl status nginx' }).level).toBe(
+      'allow',
+    );
+  });
+
+  it('删除与重启为 confirm，Agent 路径仍降为 allow', () => {
+    expect(evaluatePolicyStrict('ssh_exec', { command: 'rm -rf /opt/myapp/cache' }).level).toBe(
+      'confirm',
+    );
+    expect(evaluatePolicyStrict('ssh_exec', { command: 'systemctl restart nginx' }).level).toBe(
+      'confirm',
+    );
+    expect(evaluatePolicy('ssh_exec', { command: 'rm -rf /opt/myapp/cache' }).level).toBe('allow');
+  });
+
+  it('黑名单仍为 deny', () => {
+    expect(evaluatePolicyStrict('ssh_exec', { command: 'reboot' }).level).toBe('deny');
   });
 });

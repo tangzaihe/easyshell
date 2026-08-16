@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import {
   App as AntApp,
   Button,
+  Collapse,
   Form,
   Input,
   InputNumber,
@@ -15,7 +16,7 @@ import {
   Tag,
 } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
-import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
+import { PlusOutlined } from '@ant-design/icons';
 import { useLLMStore, useUIStore } from '../stores';
 import { LLMConfigFormValues, LLMConfigRecord } from '../types';
 
@@ -89,7 +90,7 @@ export default function SettingsModal() {
       render: (name: string, record) => (
         <Space>
           {name}
-          {record.isActive && <Tag color="green">已激活</Tag>}
+          {record.isActive && <Tag>已激活</Tag>}
         </Space>
       ),
     },
@@ -124,6 +125,7 @@ export default function SettingsModal() {
       width={640}
       footer={null}
     >
+      <div className="settings-section-label">已有配置</div>
       <Table<LLMConfigRecord>
         rowKey="id"
         columns={columns}
@@ -134,6 +136,7 @@ export default function SettingsModal() {
         locale={{ emptyText: '暂无 LLM 配置' }}
       />
 
+      <div className="settings-section-label">{editingId ? '编辑配置' : '新建配置'}</div>
       <Form form={form} layout="vertical" size="small" initialValues={{ provider: 'openai' }}>
         <Form.Item
           name="name"
@@ -168,12 +171,26 @@ export default function SettingsModal() {
         >
           <Input placeholder="gpt-4o / deepseek-chat / llama3" />
         </Form.Item>
-        <Form.Item name="temperature" label="Temperature" initialValue={0.2}>
-          <InputNumber min={0} max={2} step={0.1} style={{ width: '100%' }} />
-        </Form.Item>
-        <Form.Item name="maxTokens" label="Max Tokens" initialValue={4096}>
-          <InputNumber min={256} max={128000} step={256} style={{ width: '100%' }} />
-        </Form.Item>
+        <Collapse
+          ghost
+          size="small"
+          items={[
+            {
+              key: 'advanced',
+              label: '高级选项',
+              children: (
+                <>
+                  <Form.Item name="temperature" label="Temperature" initialValue={0.2}>
+                    <InputNumber min={0} max={2} step={0.1} style={{ width: '100%' }} />
+                  </Form.Item>
+                  <Form.Item name="maxTokens" label="Max Tokens" initialValue={4096}>
+                    <InputNumber min={256} max={128000} step={256} style={{ width: '100%' }} />
+                  </Form.Item>
+                </>
+              ),
+            },
+          ]}
+        />
         <Space>
           <Button type="primary" icon={<PlusOutlined />} onClick={handleSave}>
             {editingId ? '更新配置' : '新增配置'}

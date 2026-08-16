@@ -1,12 +1,12 @@
 /**
  * 中栏:SSH 终端(xterm.js)+ 远程文件编辑 Tab
  */
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button, App as AntApp } from 'antd';
 import { CaretRightOutlined, CloseOutlined, SaveOutlined } from '@ant-design/icons';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
-import { useEditorStore, useServerStore } from '../stores';
+import { useEditorStore, useLLMStore, useServerStore, useUIStore } from '../stores';
 
 const DARK_THEME = {
   background: '#1e1e1e',
@@ -18,6 +18,10 @@ const DARK_THEME = {
 export default function TerminalPanel() {
   const { message } = AntApp.useApp();
   const selected = useServerStore((s) => s.servers.find((x) => x.id === s.selectedServerId));
+  const setConnection = useServerStore((s) => s.setConnection);
+  const conn = useServerStore((s) =>
+    s.selectedServerId != null ? s.connections[s.selectedServerId] : undefined,
+  );
   const files = useEditorStore((s) => s.files);
   const activeKey = useEditorStore((s) => s.activeKey);
   const setActiveKey = useEditorStore((s) => s.setActiveKey);
@@ -26,6 +30,10 @@ export default function TerminalPanel() {
   const setDirty = useEditorStore((s) => s.setDirty);
 
   const containerRef = useRef<HTMLDivElement>(null);
+  const termRef = useRef<Terminal | null>(null);
+  const injectQueue = useEditorStore((s) => s.injectQueue);
+  const shiftTerminalInject = useEditorStore((s) => s.shiftTerminalInject);
+  const [retryKey, setRetryKey] = useState(0);
 
   const activeFile = files.find((f) => f.key === activeKey);
 
@@ -45,20 +53,34 @@ export default function TerminalPanel() {
     term.loadAddon(fit);
     term.open(containerRef.current!);
     fit.fit();
+    termRef.current = term;
 
     let disposed = false;
+    setConnection(selected.id, { status: 'connecting' });
+
     const offData = window.api.terminal.onData((sid, data) => {
       if (sid === selected.id && !disposed) term.write(data);
     });
     const offExit = window.api.terminal.onExit((sid, code, error) => {
       if (sid === selected.id && !disposed) {
         term.writeln(`\r\n\x1b[33m[会话已结束 code=${code}${error ? ` ${error}` : ''}]\x1b[0m`);
+        setConnection(selected.id, {
+          status: code === 0 ? 'idle' : 'error',
+          error: error || (code === 0 ? undefined : `会话已结束 code=${code}`),
+        });
       }
     });
 
     window.api.terminal
       .start(selected.id, term.cols, term.rows)
-      .catch((err) => term.writeln(`\r\n\x1b[31m[连接失败] ${err.message}\x1b[0m`));
+      .then(() => {
+        if (!disposed) setConnection(selected.id, { status: 'connected' });
+      })
+      .catch((err) => {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (!disposed) setConnection(selected.id, { status: 'error', error: msg });
+        term.writeln(`\r\n\x1b[31m[连接失败] ${msg}\x1b[0m`);
+      });
 
     const dataDisposable = term.onData((data) => {
       window.api.terminal.input(selected.id, data);
@@ -85,9 +107,23 @@ export default function TerminalPanel() {
       offData();
       offExit();
       window.api.terminal.kill(selected.id);
+      setConnection(selected.id, { status: 'idle' });
+      termRef.current = null;
       term.dispose();
     };
-  }, [selected?.id, activeKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [selected?.id, activeKey, retryKey, setConnection]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!selected || activeKey) return;
+    if (conn?.status !== 'connected') return;
+    const next = injectQueue[0];
+    if (!next || next.serverId !== selected.id) return;
+    const body = next.command.replace(/\r?\n$/, '');
+    const payload = next.submit ? `${body}\r` : body;
+    window.api.terminal.input(selected.id, payload);
+    shiftTerminalInject();
+    termRef.current?.focus();
+  }, [injectQueue, conn?.status, selected, activeKey, shiftTerminalInject]);
 
   const handleSaveFile = async () => {
     if (!activeFile) return;
@@ -162,9 +198,57 @@ export default function TerminalPanel() {
             onChange={(e) => setContent(activeFile.key, e.target.value)}
           />
         </div>
+      ) : selected ? (
+        <>
+          {conn?.status === 'connecting' && (
+            <div className="conn-banner">正在连接 {selected.name}…</div>
+          )}
+          {conn?.status === 'error' && (
+            <div className="conn-banner error">
+              <span>连接失败：{conn.error || '未知错误'}</span>
+              <Button size="small" onClick={() => setRetryKey((k) => k + 1)}>
+                重试
+              </Button>
+            </div>
+          )}
+          <div className="terminal-container" ref={containerRef} />
+        </>
       ) : (
-        <div className="terminal-container" ref={containerRef} />
+        <CenterEmpty />
       )}
     </>
+  );
+}
+
+function CenterEmpty() {
+  const servers = useServerStore((s) => s.servers);
+  const active = useLLMStore((s) => s.active);
+  const setAddServerOpen = useUIStore((s) => s.setAddServerOpen);
+  const setSettingsOpen = useUIStore((s) => s.setSettingsOpen);
+  const hasServers = servers.length > 0;
+
+  return (
+    <div className="center-empty">
+      <div className="center-empty-title">{hasServers ? '选择一台服务器' : '开始使用 EasyShell'}</div>
+      {hasServers ? (
+        <p className="center-empty-desc">在左侧点选服务器后，这里会打开 SSH 终端。</p>
+      ) : (
+        <ol className="center-empty-steps">
+          <li>添加一台服务器</li>
+          <li>在左侧点选以连接 SSH</li>
+          <li>在右侧描述运维需求</li>
+        </ol>
+      )}
+      <div className="center-empty-actions">
+        {!hasServers && (
+          <Button type="primary" onClick={() => setAddServerOpen(true)}>
+            添加服务器
+          </Button>
+        )}
+        {!active && (
+          <Button onClick={() => setSettingsOpen(true)}>配置模型</Button>
+        )}
+      </div>
+    </div>
   );
 }

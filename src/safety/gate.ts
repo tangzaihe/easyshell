@@ -2,6 +2,7 @@
  * 命令安全策略闸门：评估工具调用是否命中 deny 黑名单
  */
 import { getBuiltinDenyRules, AUTHORIZED_KEYS_PATH_RE } from './builtin-rules';
+import { getBuiltinConfirmRules } from './confirm-rules';
 import { commandMatchTexts, matchesAny, normalizeCommand, whenMatches } from './matcher';
 import { PolicyDecision, PolicyRule, RiskLevel } from './types';
 
@@ -109,18 +110,19 @@ function matchAuthorizedKeysPath(
   return null;
 }
 
+function collectDefaultRules(): PolicyRule[] {
+  return [...getBuiltinDenyRules(), ...getBuiltinConfirmRules(), ...extraRules];
+}
+
 /**
- * 评估工具调用风险。
- * MVP 仅强制 deny；confirm 规则若存在暂视为 allow（待确认基建落地后再拦截）。
+ * 完整评估（保留 confirm）。供命令卡「用户点执行」使用。
  */
-export function evaluatePolicy(
+export function evaluatePolicyStrict(
   toolName: string,
   args: Record<string, unknown>,
   rules?: PolicyRule[],
 ): PolicyDecision {
-  const active = (rules ?? [...getBuiltinDenyRules(), ...extraRules]).filter(
-    (r) => r.enabled !== false,
-  );
+  const active = (rules ?? collectDefaultRules()).filter((r) => r.enabled !== false);
 
   let decision: PolicyDecision = { level: 'allow' };
 
@@ -137,11 +139,22 @@ export function evaluatePolicy(
     if (fromWhen) decision = decideWorse(decision, fromWhen);
   }
 
-  // MVP：confirm 尚未接入，降级为 allow（不阻断）
+  return decision;
+}
+
+/**
+ * 评估工具调用风险。
+ * Agent 代执行 MVP 仅强制 deny；confirm 暂视为 allow。
+ */
+export function evaluatePolicy(
+  toolName: string,
+  args: Record<string, unknown>,
+  rules?: PolicyRule[],
+): PolicyDecision {
+  const decision = evaluatePolicyStrict(toolName, args, rules);
   if (decision.level === 'confirm') {
     return { level: 'allow' };
   }
-
   return decision;
 }
 

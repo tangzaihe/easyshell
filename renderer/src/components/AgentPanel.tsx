@@ -12,11 +12,14 @@ import {
   SendOutlined,
   StopOutlined,
 } from '@ant-design/icons';
-import { useAgentStore, useServerStore } from '../stores';
+import AssistantContent from './AssistantContent';
+import { useAgentStore, useLLMStore, useServerStore, useUIStore } from '../stores';
 
 export default function AgentPanel() {
   const { message } = AntApp.useApp();
   const server = useServerStore((s) => s.servers.find((x) => x.id === s.selectedServerId));
+  const llmActive = useLLMStore((s) => s.active);
+  const setSettingsOpen = useUIStore((s) => s.setSettingsOpen);
   const sessions = useAgentStore((s) => s.sessions);
   const currentSessionId = useAgentStore((s) => s.currentSessionId);
   const messages = useAgentStore((s) => s.messages);
@@ -134,10 +137,22 @@ export default function AgentPanel() {
         <div className="chat-body" ref={bodyRef}>
           {messages.length === 0 && !streaming ? (
             <Empty
-              description={server ? `与 ${server.name} 对话,让 AI 帮你运维` : '先选择一台服务器'}
+              description={
+                !server
+                  ? '请先选择一台服务器'
+                  : !llmActive
+                    ? '先配置模型，再开始运维对话'
+                    : `与 ${server.name} 对话,让 AI 帮你运维`
+              }
               image={Empty.PRESENTED_IMAGE_SIMPLE}
               style={{ marginTop: 40 }}
-            />
+            >
+              {!llmActive ? (
+                <Button size="small" onClick={() => setSettingsOpen(true)}>
+                  配置模型
+                </Button>
+              ) : null}
+            </Empty>
           ) : null}
 
           {messages.map((msg, idx) => {
@@ -150,11 +165,7 @@ export default function AgentPanel() {
               );
             }
             if (msg.role === 'assistant') {
-              return (
-                <div key={msg.id || idx} className="chat-msg assistant">
-                  <div className="chat-bubble">{msg.content || '(空)'}</div>
-                </div>
-              );
+              return <AssistantContent key={msg.id || idx} content={msg.content || '(空)'} />;
             }
             return null;
           })}
@@ -198,11 +209,7 @@ export default function AgentPanel() {
               </div>
             );
           })}
-          {replyText && (
-            <div className="chat-msg assistant">
-              <div className="chat-bubble">{replyText}</div>
-            </div>
-          )}
+          {replyText && <AssistantContent content={replyText} />}
           {streaming && !thinking && toolCalls.length === 0 && !replyText && (
             <div className="thinking-line">
               <Spin size="small" /> 等待响应…

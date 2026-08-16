@@ -13,12 +13,21 @@ import {
 
 /* ---------------- 服务器 ---------------- */
 
+export type ConnectionStatus = 'idle' | 'connecting' | 'connected' | 'error';
+
+export interface ServerConnection {
+  status: ConnectionStatus;
+  error?: string;
+}
+
 interface ServerState {
   servers: ServerRecord[];
   selectedServerId: number | null;
   loading: boolean;
+  connections: Record<number, ServerConnection>;
   fetchServers: () => Promise<void>;
   selectServer: (id: number | null) => void;
+  setConnection: (id: number, conn: ServerConnection) => void;
   getSelected: () => ServerRecord | undefined;
 }
 
@@ -26,6 +35,7 @@ export const useServerStore = create<ServerState>((set, get) => ({
   servers: [],
   selectedServerId: null,
   loading: false,
+  connections: {},
   fetchServers: async () => {
     set({ loading: true });
     try {
@@ -43,6 +53,8 @@ export const useServerStore = create<ServerState>((set, get) => ({
     }
   },
   selectServer: (id) => set({ selectedServerId: id }),
+  setConnection: (id, conn) =>
+    set((s) => ({ connections: { ...s.connections, [id]: conn } })),
   getSelected: () => {
     const { servers, selectedServerId } = get();
     return servers.find((s) => s.id === selectedServerId);
@@ -202,11 +214,15 @@ window.api?.agent?.onEvent((event: AgentEvent) => {
 interface UIState {
   settingsOpen: boolean;
   setSettingsOpen: (open: boolean) => void;
+  addServerOpen: boolean;
+  setAddServerOpen: (open: boolean) => void;
 }
 
 export const useUIStore = create<UIState>((set) => ({
   settingsOpen: false,
   setSettingsOpen: (open) => set({ settingsOpen: open }),
+  addServerOpen: false,
+  setAddServerOpen: (open) => set({ addServerOpen: open }),
 }));
 
 /* ---------------- 文件编辑器 ---------------- */
@@ -223,16 +239,26 @@ export interface OpenedFile {
 interface EditorState {
   files: OpenedFile[];
   activeKey: string | null;
+  injectQueue: TerminalInject[];
   openFile: (server: ServerRecord, path: string) => Promise<void>;
   closeFile: (key: string) => void;
   setActiveKey: (key: string | null) => void;
   setContent: (key: string, content: string) => void;
   setDirty: (key: string, dirty: boolean) => void;
+  enqueueTerminalInject: (command: string, submit: boolean) => { ok: boolean; reason?: string };
+  shiftTerminalInject: () => TerminalInject | undefined;
+}
+
+export interface TerminalInject {
+  serverId: number;
+  command: string;
+  submit: boolean;
 }
 
 export const useEditorStore = create<EditorState>((set, get) => ({
   files: [],
   activeKey: null,
+  injectQueue: [],
 
   openFile: async (server, path) => {
     const key = `${server.id}:${path}`;
@@ -271,4 +297,31 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     set((s) => ({
       files: s.files.map((f) => (f.key === key ? { ...f, dirty } : f)),
     })),
+
+  enqueueTerminalInject: (command, submit) => {
+    const { selectedServerId, connections } = useServerStore.getState();
+    if (selectedServerId == null) {
+      return { ok: false, reason: '请先选择服务器' };
+    }
+    const conn = connections[selectedServerId];
+    const { activeKey } = get();
+    if (conn?.status === 'error' && !activeKey) {
+      return { ok: false, reason: conn.error || '终端未连接' };
+    }
+    if (!activeKey && conn?.status !== 'connected' && conn?.status !== 'connecting') {
+      return { ok: false, reason: '终端未连接' };
+    }
+    set((s) => ({
+      injectQueue: [...s.injectQueue, { serverId: selectedServerId, command, submit }],
+      activeKey: null,
+    }));
+    return { ok: true };
+  },
+
+  shiftTerminalInject: () => {
+    const next = get().injectQueue[0];
+    if (!next) return undefined;
+    set((s) => ({ injectQueue: s.injectQueue.slice(1) }));
+    return next;
+  },
 }));

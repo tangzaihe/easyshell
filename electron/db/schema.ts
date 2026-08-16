@@ -1,5 +1,5 @@
 /**
- * SQLite 建表 SQL(6 张表)
+ * SQLite 建表 SQL
  */
 import type BetterSqlite3 from 'better-sqlite3';
 
@@ -92,6 +92,22 @@ CREATE INDEX IF NOT EXISTS idx_messages_session ON messages(session_id);
 CREATE INDEX IF NOT EXISTS idx_knowledge_server ON server_knowledge(server_id);
 CREATE INDEX IF NOT EXISTS idx_tool_logs_server ON tool_call_logs(server_id);
 CREATE INDEX IF NOT EXISTS idx_sessions_server ON sessions(server_id);
+
+-- 应用设置(外观等 KV)
+CREATE TABLE IF NOT EXISTS app_settings (
+  key           TEXT PRIMARY KEY,
+  value         TEXT NOT NULL
+);
+
+-- 命令安全策略(全局用户规则)
+CREATE TABLE IF NOT EXISTS safety_policies (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  scope         TEXT NOT NULL,
+  server_id     INTEGER,
+  rules_json    TEXT NOT NULL,
+  updated_at    TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+  FOREIGN KEY (server_id) REFERENCES servers(id) ON DELETE CASCADE
+);
 `;
 
 export function initSchema(db: BetterSqlite3.Database): void {

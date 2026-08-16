@@ -1,212 +1,59 @@
 /**
- * LLM 配置弹窗:配置列表 + 新建/编辑表单 + 激活/删除
+ * 系统设置弹窗:左侧导航 + 四页内容
  */
-import { useEffect, useState } from 'react';
+import { Menu, Modal } from 'antd';
 import {
-  App as AntApp,
-  Button,
-  Collapse,
-  Form,
-  Input,
-  InputNumber,
-  Modal,
-  Select,
-  Space,
-  Table,
-  Tag,
-} from 'antd';
-import type { ColumnsType } from 'antd/es/table';
-import { PlusOutlined } from '@ant-design/icons';
-import { useLLMStore, useUIStore } from '../stores';
-import { LLMConfigFormValues, LLMConfigRecord } from '../types';
+  BgColorsOutlined,
+  CloudServerOutlined,
+  RobotOutlined,
+  SafetyCertificateOutlined,
+} from '@ant-design/icons';
+import { useUIStore } from '../stores';
+import { SettingsTab } from '../types';
+import ServersPane from './settings/ServersPane';
+import ModelsPane from './settings/ModelsPane';
+import AppearancePane from './settings/AppearancePane';
+import RulesPane from './settings/RulesPane';
 
-const PROVIDERS: Array<{ label: string; value: string; baseURL?: string }> = [
-  { label: 'OpenAI', value: 'openai', baseURL: 'https://api.openai.com/v1' },
-  { label: 'Ollama', value: 'ollama', baseURL: 'http://localhost:11434/v1' },
-  { label: 'Anthropic', value: 'anthropic' },
-  { label: 'Custom', value: 'custom' },
+const ITEMS = [
+  { key: 'servers', icon: <CloudServerOutlined />, label: '服务器配置' },
+  { key: 'models', icon: <RobotOutlined />, label: '模型列表' },
+  { key: 'appearance', icon: <BgColorsOutlined />, label: '外观' },
+  { key: 'rules', icon: <SafetyCertificateOutlined />, label: '规则配置' },
 ];
 
 export default function SettingsModal() {
-  const { message } = AntApp.useApp();
   const open = useUIStore((s) => s.settingsOpen);
+  const tab = useUIStore((s) => s.settingsTab);
   const setOpen = useUIStore((s) => s.setSettingsOpen);
-  const configs = useLLMStore((s) => s.configs);
-  const fetchConfigs = useLLMStore((s) => s.fetchConfigs);
-
-  const [form] = Form.useForm<LLMConfigFormValues>();
-  const [editingId, setEditingId] = useState<number | null>(null);
-
-  useEffect(() => {
-    if (open) {
-      fetchConfigs();
-      setEditingId(null);
-      form.resetFields();
-    }
-  }, [open, fetchConfigs, form]);
-
-  const handleSave = async () => {
-    const values = await form.validateFields();
-    if (editingId) {
-      await window.api.llm.update(editingId, values);
-    } else {
-      await window.api.llm.create(values);
-    }
-    message.success('已保存');
-    setEditingId(null);
-    form.resetFields();
-    fetchConfigs();
-  };
-
-  const handleEdit = (record: LLMConfigRecord) => {
-    setEditingId(record.id);
-    form.setFieldsValue({
-      name: record.name,
-      provider: record.provider,
-      baseURL: record.baseURL,
-      apiKey: record.apiKey,
-      model: record.model,
-      temperature: record.temperature,
-      maxTokens: record.maxTokens,
-    });
-  };
-
-  const handleActivate = async (id: number) => {
-    await window.api.llm.activate(id);
-    message.success('已激活');
-    fetchConfigs();
-  };
-
-  const handleDelete = async (record: LLMConfigRecord) => {
-    await window.api.llm.delete(record.id);
-    message.success('已删除');
-    fetchConfigs();
-  };
-
-  const columns: ColumnsType<LLMConfigRecord> = [
-    {
-      title: '名称',
-      dataIndex: 'name',
-      render: (name: string, record) => (
-        <Space>
-          {name}
-          {record.isActive && <Tag>已激活</Tag>}
-        </Space>
-      ),
-    },
-    { title: 'Provider', dataIndex: 'provider', width: 90 },
-    { title: '模型', dataIndex: 'model', width: 140 },
-    {
-      title: '操作',
-      width: 200,
-      render: (_: unknown, record) => (
-        <Space>
-          {!record.isActive && (
-            <Button size="small" type="link" onClick={() => handleActivate(record.id)}>
-              激活
-            </Button>
-          )}
-          <Button size="small" type="link" onClick={() => handleEdit(record)}>
-            编辑
-          </Button>
-          <Button size="small" type="link" danger onClick={() => handleDelete(record)}>
-            删除
-          </Button>
-        </Space>
-      ),
-    },
-  ];
+  const setTab = useUIStore((s) => s.setSettingsTab);
 
   return (
     <Modal
-      title="LLM 配置"
+      title="系统设置"
       open={open}
       onCancel={() => setOpen(false)}
-      width={640}
+      width={920}
       footer={null}
+      destroyOnClose={false}
+      className="settings-modal"
+      styles={{ body: { padding: 0 } }}
     >
-      <div className="settings-section-label">已有配置</div>
-      <Table<LLMConfigRecord>
-        rowKey="id"
-        columns={columns}
-        dataSource={configs}
-        size="small"
-        pagination={false}
-        style={{ marginBottom: 16 }}
-        locale={{ emptyText: '暂无 LLM 配置' }}
-      />
-
-      <div className="settings-section-label">{editingId ? '编辑配置' : '新建配置'}</div>
-      <Form form={form} layout="vertical" size="small" initialValues={{ provider: 'openai' }}>
-        <Form.Item
-          name="name"
-          label="名称"
-          rules={[{ required: true, message: '请输入名称' }]}
-        >
-          <Input placeholder="如: GPT-4o 生产" />
-        </Form.Item>
-        <Form.Item name="provider" label="Provider" rules={[{ required: true }]}>
-          <Select
-            options={PROVIDERS}
-            onChange={(v) => {
-              const p = PROVIDERS.find((x) => x.value === v);
-              if (p?.baseURL) form.setFieldValue('baseURL', p.baseURL);
-            }}
-          />
-        </Form.Item>
-        <Form.Item
-          name="baseURL"
-          label="Base URL"
-          rules={[{ required: true, message: '请输入 API 地址' }]}
-        >
-          <Input placeholder="https://api.openai.com/v1" />
-        </Form.Item>
-        <Form.Item name="apiKey" label="API Key">
-          <Input.Password placeholder="留空则保存为空(可在数据库手动配置)" />
-        </Form.Item>
-        <Form.Item
-          name="model"
-          label="模型"
-          rules={[{ required: true, message: '请输入模型名称' }]}
-        >
-          <Input placeholder="gpt-4o / deepseek-chat / llama3" />
-        </Form.Item>
-        <Collapse
-          ghost
-          size="small"
-          items={[
-            {
-              key: 'advanced',
-              label: '高级选项',
-              children: (
-                <>
-                  <Form.Item name="temperature" label="Temperature" initialValue={0.2}>
-                    <InputNumber min={0} max={2} step={0.1} style={{ width: '100%' }} />
-                  </Form.Item>
-                  <Form.Item name="maxTokens" label="Max Tokens" initialValue={4096}>
-                    <InputNumber min={256} max={128000} step={256} style={{ width: '100%' }} />
-                  </Form.Item>
-                </>
-              ),
-            },
-          ]}
+      <div className="settings-layout">
+        <Menu
+          mode="inline"
+          selectedKeys={[tab]}
+          items={ITEMS}
+          className="settings-nav"
+          onClick={({ key }) => setTab(key as SettingsTab)}
         />
-        <Space>
-          <Button type="primary" icon={<PlusOutlined />} onClick={handleSave}>
-            {editingId ? '更新配置' : '新增配置'}
-          </Button>
-          {editingId && (
-            <Button
-              onClick={() => {
-                setEditingId(null);
-                form.resetFields();
-              }}
-            >
-              取消编辑
-            </Button>
-          )}
-        </Space>
-      </Form>
+        <div className="settings-content">
+          {tab === 'servers' && <ServersPane />}
+          {tab === 'models' && <ModelsPane />}
+          {tab === 'appearance' && <AppearancePane />}
+          {tab === 'rules' && <RulesPane />}
+        </div>
+      </div>
     </Modal>
   );
 }

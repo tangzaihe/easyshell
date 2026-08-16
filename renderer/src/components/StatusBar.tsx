@@ -25,8 +25,8 @@ export default function StatusBar() {
       </div>
       <div
         className={`status-item clickable${active ? '' : ' needs-setup'}`}
-        onClick={() => setSettingsOpen(true)}
-        title="模型设置"
+        onClick={() => setSettingsOpen(true, 'models')}
+        title="系统设置 · 模型列表"
       >
         <RobotOutlined />
         <span>{active ? `${active.name} · ${active.model}` : '未配置 LLM'}</span>

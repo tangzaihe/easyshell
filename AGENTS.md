@@ -14,7 +14,7 @@ LLM-driven server ops agent: **CLI + Electron desktop**. Product name is **EasyS
 
 **Dual entry:** CLI (`src/cli/index.ts`) and Electron (`electron/main.ts`) share `src/`. Electron does **not** use YAML config — it reads SQLite under `app.getPath('userData')`.
 
-**IPC groups:** `server:*` · `terminal:*` · `agent:*` · `llm:*` (via `electron/preload.ts` → `window.api`).
+**IPC groups:** `server:*` · `terminal:*` · `agent:*` · `llm:*` · `settings:*` / `safety:*` (via `electron/preload.ts` → `window.api`).
 
 ## Commands
 
@@ -38,7 +38,7 @@ CLI config: copy `easyshell.config.example.yaml` → `easyshell.config.yaml`. En
 - Sensitive fields (SSH password/key, LLM API key) go through `electron/db/crypto.ts` (`safeStorage`).
 - Agent tools live in `src/tools/`; register via `toolRegistry`. Do not bypass the registry for new tools.
 - Prefer extending shared `src/` over duplicating logic in Electron or renderer.
-- UI: dark VSCode-like three-pane layout (servers | terminal | agent). Match existing Ant Design + `#1e1e1e` patterns.
+- UI: VSCode-like three-pane layout (servers | terminal | agent). Default dark; appearance lives in 系统设置 (light / dark / system) via CSS variables.
 - Comments and user-facing strings in this repo are often Chinese; match the surrounding file’s language.
 
 ## Key types
@@ -54,6 +54,8 @@ Defined in `src/types/index.ts`: `LLMConfig`, `SSHConfig`, `ServerProfile`, `Sma
 | `docs/design-context-compression.md` | Token compression |
 | `docs/design-server-memory.md` | Server knowledge / notes |
 | `docs/testing-framework.md` | Automated test framework (vitest / mocks) |
+| `docs/design-command-guard.md` | Command deny/confirm policy |
+| `docs/design-system-settings.md` | Desktop system settings (servers / models / appearance / rules) |
 | `docs/design-web-ui.md` | Future web UI (not current) |
 
 ## Out of scope / caution

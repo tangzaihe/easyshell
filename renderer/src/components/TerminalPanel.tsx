@@ -15,6 +15,13 @@ const DARK_THEME = {
   selectionBackground: '#264f78',
 };
 
+const LIGHT_THEME = {
+  background: '#ffffff',
+  foreground: '#1e1e1e',
+  cursor: '#1e1e1e',
+  selectionBackground: '#add6ff',
+};
+
 export default function TerminalPanel() {
   const { message } = AntApp.useApp();
   const selected = useServerStore((s) => s.servers.find((x) => x.id === s.selectedServerId));
@@ -34,6 +41,7 @@ export default function TerminalPanel() {
   const injectQueue = useEditorStore((s) => s.injectQueue);
   const shiftTerminalInject = useEditorStore((s) => s.shiftTerminalInject);
   const [retryKey, setRetryKey] = useState(0);
+  const resolvedDark = useUIStore((s) => s.resolvedDark);
 
   const activeFile = files.find((f) => f.key === activeKey);
 
@@ -46,7 +54,7 @@ export default function TerminalPanel() {
       cursorBlink: true,
       fontSize: 13,
       fontFamily: "'Cascadia Code', Consolas, 'Courier New', monospace",
-      theme: DARK_THEME,
+      theme: resolvedDark ? DARK_THEME : LIGHT_THEME,
       scrollback: 5000,
     });
     const fit = new FitAddon();
@@ -112,6 +120,12 @@ export default function TerminalPanel() {
       term.dispose();
     };
   }, [selected?.id, activeKey, retryKey, setConnection]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (termRef.current) {
+      termRef.current.options.theme = resolvedDark ? DARK_THEME : LIGHT_THEME;
+    }
+  }, [resolvedDark]);
 
   useEffect(() => {
     if (!selected || activeKey) return;

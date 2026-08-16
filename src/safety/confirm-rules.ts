@@ -1,6 +1,5 @@
 /**
- * 内置 confirm 规则：用户从命令卡执行时需先确认。
- * Agent 代执行路径仍由 evaluatePolicy 把 confirm 降为 allow。
+ * 内置 confirm 规则：Agent / Playbook 代执行及命令卡「执行」均需人确认。
  */
 import { PolicyRule } from './types';
 

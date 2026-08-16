@@ -11,7 +11,24 @@ export {
   evaluatePolicy,
   evaluatePolicyStrict,
   formatDenyError,
+  formatConfirmError,
   setExtraPolicyRules,
   clearExtraPolicyRules,
+  setDisabledConfirmRuleIds,
+  clearDisabledConfirmRuleIds,
+  getDisabledConfirmRuleIds,
+  getExtraPolicyRules,
   listActiveDenyRules,
 } from './gate';
+export { CONFIRM_TIMEOUT_MS, waitForConfirm } from './confirm-wait';
+export {
+  applySafetyPolicyState,
+  resetSafetyPolicyState,
+  parseSafetyPolicyJson,
+  validateUserRule,
+  validateSafetyPolicyState,
+  normalizeUserRules,
+  getSafetyPolicySnapshot,
+  EMPTY_SAFETY_POLICY,
+} from './policy';
+export type { SafetyPolicyState } from './policy';

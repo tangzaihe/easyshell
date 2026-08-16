@@ -1,10 +1,17 @@
 /**
  * 工具注册表(全局单例)
  * 提供工具的注册、查询、批量注册与安全执行(异常自动捕获)
- * 执行前经 CommandPolicyGate 拦截 deny 黑名单
+ * 执行前经 CommandPolicyGate：deny 硬拦截，confirm 等人批准
  */
-import { evaluatePolicy, formatDenyError } from '../safety';
+import { randomUUID } from 'crypto';
 import {
+  evaluatePolicyStrict,
+  formatConfirmError,
+  formatDenyError,
+  waitForConfirm,
+} from '../safety';
+import {
+  ConfirmAction,
   RegisteredTool,
   ToolContext,
   ToolDefinition,
@@ -59,7 +66,7 @@ class ToolRegistry {
     this.tools.clear();
   }
 
-  /** 执行工具,异常自动捕获为失败结果；deny 黑名单在 executor 之前硬拦截 */
+  /** 执行工具；deny 硬拦截，confirm 需批准后再跑 executor */
   async execute(
     name: string,
     args: Record<string, unknown>,
@@ -70,7 +77,7 @@ class ToolRegistry {
       return { success: false, error: `未知工具: ${name}` };
     }
 
-    const decision = evaluatePolicy(name, args);
+    const decision = evaluatePolicyStrict(name, args);
     if (decision.level === 'deny') {
       return {
         success: false,
@@ -85,14 +92,68 @@ class ToolRegistry {
       };
     }
 
+    if (decision.level === 'confirm') {
+      const action = await this.resolveConfirm(name, args, decision, context);
+      if (action !== 'approve') {
+        const kind = action === 'timeout' ? 'timeout' : 'deny';
+        return {
+          success: false,
+          error: formatConfirmError(decision, kind),
+          data: {
+            blocked: true,
+            ruleId: decision.ruleId,
+            level: 'confirm',
+            confirm: action === 'timeout' ? 'timeout' : 'denied',
+            reason: decision.reason,
+            matchedCommand: decision.matchedCommand,
+          },
+        };
+      }
+    }
+
     try {
-      return await tool.executor(args, context);
+      const result = await tool.executor(args, context);
+      if (decision.level === 'confirm') {
+        return {
+          ...result,
+          data: {
+            ...(typeof result.data === 'object' && result.data ? result.data : {}),
+            decision: 'confirm',
+            confirm: 'approved',
+            ruleId: decision.ruleId,
+          },
+        };
+      }
+      return result;
     } catch (err) {
       return {
         success: false,
         error: err instanceof Error ? err.message : String(err),
       };
     }
+  }
+
+  private async resolveConfirm(
+    name: string,
+    args: Record<string, unknown>,
+    decision: { ruleId?: string; reason?: string },
+    context: ToolContext,
+  ): Promise<ConfirmAction> {
+    if (context.safetyAssumeYes) return 'approve';
+    const handler = context.onConfirmRequired;
+    if (!handler) return 'deny';
+    return waitForConfirm(
+      handler,
+      {
+        id: randomUUID(),
+        tool: name,
+        args,
+        ruleId: decision.ruleId ?? 'confirm',
+        reason: decision.reason ?? '高危操作，需要确认',
+        risk: 'confirm',
+      },
+      context.confirmTimeoutMs,
+    );
   }
 }
 

@@ -5,9 +5,13 @@ import { create } from 'zustand';
 import {
   AgentEvent,
   AgentSession,
+  AppearanceSettings,
   LLMConfigRecord,
   MessageRecord,
+  PendingConfirm,
   ServerRecord,
+  SettingsTab,
+  ThemePreference,
   ToolCallEvent,
 } from '../types';
 
@@ -88,6 +92,7 @@ interface AgentState {
   thinking: boolean;
   replyText: string;
   toolCalls: ToolCallEvent[];
+  pendingConfirm: PendingConfirm | null;
   fetchSessions: () => Promise<void>;
   selectSession: (id: string | null) => Promise<void>;
   newSession: () => void;
@@ -104,6 +109,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
   thinking: false,
   replyText: '',
   toolCalls: [],
+  pendingConfirm: null,
 
   fetchSessions: async () => {
     const sessions = await window.api.agent.sessions();
@@ -111,7 +117,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
   },
 
   selectSession: async (id) => {
-    set({ currentSessionId: id, messages: [], replyText: '', toolCalls: [], thinking: false });
+    set({ currentSessionId: id, messages: [], replyText: '', toolCalls: [], thinking: false, pendingConfirm: null });
     if (!id) return;
     const messages = await window.api.agent.history(id);
     set({ messages });
@@ -125,12 +131,13 @@ export const useAgentStore = create<AgentState>((set, get) => ({
       toolCalls: [],
       thinking: false,
       streaming: false,
+      pendingConfirm: null,
     });
   },
 
   send: async (serverId, input) => {
     if (get().streaming) return;
-    set({ streaming: true, thinking: false, replyText: '', toolCalls: [] });
+    set({ streaming: true, thinking: false, replyText: '', toolCalls: [], pendingConfirm: null });
     try {
       const { sessionId } = await window.api.agent.start({
         sessionId: get().currentSessionId ?? undefined,
@@ -146,7 +153,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
 
   abort: async () => {
     await window.api.agent.abort();
-    set({ streaming: false, thinking: false });
+    set({ streaming: false, thinking: false, pendingConfirm: null });
   },
 
   removeSession: async (id) => {
@@ -160,6 +167,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
       toolCalls: [],
       thinking: false,
       streaming: false,
+      pendingConfirm: null,
     });
   },
 }));
@@ -188,14 +196,32 @@ window.api?.agent?.onEvent((event: AgentEvent) => {
             ? { ...tc, result: event.result, durationMs: event.durationMs }
             : tc,
         );
-        return { toolCalls };
+        return { toolCalls, pendingConfirm: null };
+      });
+      break;
+    case 'confirm_required':
+      useAgentStore.setState({
+        thinking: false,
+        pendingConfirm: {
+          requestId: event.requestId ?? '',
+          tool: event.tool ?? 'unknown',
+          args: event.args ?? {},
+          ruleId: event.ruleId ?? '',
+          reason: event.reason ?? '高危操作，需要确认',
+        },
       });
       break;
     case 'message':
       useAgentStore.setState({ replyText: event.content ?? '', thinking: false });
       break;
     case 'done':
-      useAgentStore.setState({ streaming: false, thinking: false, replyText: '', toolCalls: [] });
+      useAgentStore.setState({
+        streaming: false,
+        thinking: false,
+        replyText: '',
+        toolCalls: [],
+        pendingConfirm: null,
+      });
       useAgentStore.getState().fetchSessions();
       if (useAgentStore.getState().currentSessionId) {
         useAgentStore
@@ -204,7 +230,13 @@ window.api?.agent?.onEvent((event: AgentEvent) => {
       }
       break;
     case 'error':
-      useAgentStore.setState({ streaming: false, thinking: false, replyText: '', toolCalls: [] });
+      useAgentStore.setState({
+        streaming: false,
+        thinking: false,
+        replyText: '',
+        toolCalls: [],
+        pendingConfirm: null,
+      });
       break;
   }
 });
@@ -213,16 +245,48 @@ window.api?.agent?.onEvent((event: AgentEvent) => {
 
 interface UIState {
   settingsOpen: boolean;
-  setSettingsOpen: (open: boolean) => void;
+  settingsTab: SettingsTab;
+  setSettingsOpen: (open: boolean, tab?: SettingsTab) => void;
+  setSettingsTab: (tab: SettingsTab) => void;
   addServerOpen: boolean;
   setAddServerOpen: (open: boolean) => void;
+  themePreference: ThemePreference;
+  resolvedDark: boolean;
+  fontSize: number;
+  hydrateAppearance: () => Promise<void>;
+  setThemePreference: (theme: ThemePreference) => Promise<void>;
 }
 
-export const useUIStore = create<UIState>((set) => ({
+export const useUIStore = create<UIState>((set, get) => ({
   settingsOpen: false,
-  setSettingsOpen: (open) => set({ settingsOpen: open }),
+  settingsTab: 'servers',
+  setSettingsOpen: (open, tab) =>
+    set(tab ? { settingsOpen: open, settingsTab: tab } : { settingsOpen: open }),
+  setSettingsTab: (tab) => set({ settingsTab: tab }),
   addServerOpen: false,
   setAddServerOpen: (open) => set({ addServerOpen: open }),
+  themePreference: 'dark',
+  resolvedDark: true,
+  fontSize: 14,
+  hydrateAppearance: async () => {
+    if (!window.api?.settings) return;
+    const appearance: AppearanceSettings = await window.api.settings.get();
+    const native = await window.api.settings.nativeTheme();
+    const resolvedDark =
+      appearance.theme === 'system' ? native.shouldUseDarkColors : appearance.theme === 'dark';
+    set({
+      themePreference: appearance.theme,
+      fontSize: appearance.fontSize,
+      resolvedDark,
+    });
+  },
+  setThemePreference: async (theme) => {
+    const appearance = await window.api.settings.set({ theme });
+    const native = await window.api.settings.nativeTheme();
+    const resolvedDark =
+      appearance.theme === 'system' ? native.shouldUseDarkColors : appearance.theme === 'dark';
+    set({ themePreference: appearance.theme, resolvedDark, fontSize: appearance.fontSize });
+  },
 }));
 
 /* ---------------- 文件编辑器 ---------------- */

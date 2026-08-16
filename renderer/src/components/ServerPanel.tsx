@@ -221,7 +221,7 @@ export default function ServerPanel() {
               onClick={() => fetchServers()}
             />
           </Tooltip>
-          <Tooltip title="模型设置">
+          <Tooltip title="系统设置">
             <Button
               type="text"
               size="small"

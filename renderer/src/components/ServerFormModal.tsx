@@ -2,7 +2,7 @@
  * 服务器表单弹窗:添加 / 编辑服务器
  */
 import { useEffect } from 'react';
-import { App as AntApp, Form, Input, InputNumber, Modal, Radio, Select } from 'antd';
+import { App as AntApp, Form, Input, InputNumber, Modal, Radio, Alert } from 'antd';
 import { useServerStore } from '../stores';
 import { ServerFormValues, ServerRecord } from '../types';
 
@@ -68,6 +68,14 @@ export default function ServerFormModal({ open, initial, onClose }: Props) {
       onCancel={onClose}
       width={520}
     >
+      {isEdit && (
+        <Alert
+          type="info"
+          showIcon
+          style={{ marginBottom: 12 }}
+          message="若修改主机、端口或认证信息，保存后需重新连接"
+        />
+      )}
       <Form form={form} layout="vertical" size="small">
         <Form.Item
           name="name"

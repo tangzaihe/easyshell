@@ -14,6 +14,7 @@ import { registerServerIpc } from './ipc/server';
 import { registerTerminalIpc } from './ipc/terminal';
 import { registerAgentIpc } from './ipc/agent';
 import { registerLlmIpc } from './ipc/llm';
+import { registerSettingsIpc } from './ipc/settings';
 
 let mainWindow: BrowserWindow | null = null;
 let db: DatabaseManager | null = null;
@@ -67,6 +68,7 @@ function registerIpcHandlers(): void {
   registerTerminalIpc(ipcMain, getWindow, db, sshPool);
   registerAgentIpc(ipcMain, getWindow, db, sshPool);
   registerLlmIpc(ipcMain, getWindow, db);
+  registerSettingsIpc(ipcMain, getWindow, db);
 }
 
 app.whenReady().then(() => {

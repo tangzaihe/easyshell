@@ -36,7 +36,14 @@ export interface AgentStartParams {
 }
 
 export interface AgentEvent {
-  type: 'thinking' | 'tool_call' | 'tool_result' | 'message' | 'done' | 'error';
+  type:
+    | 'thinking'
+    | 'tool_call'
+    | 'tool_result'
+    | 'message'
+    | 'done'
+    | 'error'
+    | 'confirm_required';
   sessionId: string;
   iteration?: number;
   tool?: string;
@@ -45,6 +52,9 @@ export interface AgentEvent {
   durationMs?: number;
   content?: string;
   error?: string;
+  requestId?: string;
+  ruleId?: string;
+  reason?: string;
 }
 
 const api = {
@@ -101,6 +111,8 @@ const api = {
     sessions: () => ipcRenderer.invoke('agent:sessions'),
     deleteSession: (sessionId: string) =>
       ipcRenderer.invoke('agent:deleteSession', sessionId),
+    confirm: (payload: { requestId: string; action: 'approve' | 'deny' }) =>
+      ipcRenderer.invoke('agent:confirm', payload),
   },
   llm: {
     list: () => ipcRenderer.invoke('llm:list'),
@@ -110,6 +122,29 @@ const api = {
     delete: (id: number) => ipcRenderer.invoke('llm:delete', id),
     activate: (id: number) => ipcRenderer.invoke('llm:activate', id),
     active: () => ipcRenderer.invoke('llm:active'),
+  },
+  settings: {
+    get: () => ipcRenderer.invoke('settings:get'),
+    set: (patch: { theme?: 'light' | 'dark' | 'system'; fontSize?: number }) =>
+      ipcRenderer.invoke('settings:set', patch),
+    nativeTheme: () => ipcRenderer.invoke('settings:nativeTheme'),
+    onNativeTheme: (cb: (shouldUseDarkColors: boolean) => void) => {
+      const listener = (_e: IpcRendererEvent, dark: boolean) => cb(dark);
+      ipcRenderer.on('settings:nativeThemeChanged', listener);
+      return () => ipcRenderer.removeListener('settings:nativeThemeChanged', listener);
+    },
+  },
+  safety: {
+    get: () => ipcRenderer.invoke('safety:get'),
+    save: (payload: {
+      userRules: Array<Record<string, unknown>>;
+      disabledConfirmIds: string[];
+    }) => ipcRenderer.invoke('safety:save', payload),
+    onChanged: (cb: (snapshot: unknown) => void) => {
+      const listener = (_e: IpcRendererEvent, snapshot: unknown) => cb(snapshot);
+      ipcRenderer.on('safety:changed', listener);
+      return () => ipcRenderer.removeListener('safety:changed', listener);
+    },
   },
 };
 

@@ -1,5 +1,5 @@
 /**
- * 命令安全策略闸门：评估工具调用是否命中 deny 黑名单
+ * 命令安全策略闸门：deny 硬拦截，confirm 需人批准
  */
 import { getBuiltinDenyRules, AUTHORIZED_KEYS_PATH_RE } from './builtin-rules';
 import { getBuiltinConfirmRules } from './confirm-rules';
@@ -15,14 +15,32 @@ const LEVEL_RANK: Record<RiskLevel, number> = {
 const PATH_ARG_FIELDS = ['path', 'remote_path', 'local_path'];
 
 let extraRules: PolicyRule[] = [];
+let disabledConfirmIds = new Set<string>();
 
-/** 测试或运行时追加规则（用户自定义后续再接存储） */
+/** 测试或运行时追加规则（用户自定义） */
 export function setExtraPolicyRules(rules: PolicyRule[]): void {
   extraRules = [...rules];
 }
 
 export function clearExtraPolicyRules(): void {
   extraRules = [];
+}
+
+/** 停用内置 confirm 规则（不可用于内置 deny） */
+export function setDisabledConfirmRuleIds(ids: string[]): void {
+  disabledConfirmIds = new Set(ids);
+}
+
+export function clearDisabledConfirmRuleIds(): void {
+  disabledConfirmIds = new Set();
+}
+
+export function getDisabledConfirmRuleIds(): string[] {
+  return [...disabledConfirmIds];
+}
+
+export function getExtraPolicyRules(): PolicyRule[] {
+  return [...extraRules];
 }
 
 export function listActiveDenyRules(): PolicyRule[] {
@@ -111,7 +129,11 @@ function matchAuthorizedKeysPath(
 }
 
 function collectDefaultRules(): PolicyRule[] {
-  return [...getBuiltinDenyRules(), ...getBuiltinConfirmRules(), ...extraRules];
+  const confirms = getBuiltinConfirmRules().map((r) => ({
+    ...r,
+    enabled: disabledConfirmIds.has(r.id) ? false : r.enabled,
+  }));
+  return [...getBuiltinDenyRules(), ...confirms, ...extraRules];
 }
 
 /**
@@ -143,23 +165,30 @@ export function evaluatePolicyStrict(
 }
 
 /**
- * 评估工具调用风险。
- * Agent 代执行 MVP 仅强制 deny；confirm 暂视为 allow。
+ * 评估工具调用风险（与 evaluatePolicyStrict 相同，保留 confirm）。
  */
 export function evaluatePolicy(
   toolName: string,
   args: Record<string, unknown>,
   rules?: PolicyRule[],
 ): PolicyDecision {
-  const decision = evaluatePolicyStrict(toolName, args, rules);
-  if (decision.level === 'confirm') {
-    return { level: 'allow' };
-  }
-  return decision;
+  return evaluatePolicyStrict(toolName, args, rules);
 }
 
 export function formatDenyError(decision: PolicyDecision): string {
   const id = decision.ruleId ?? 'deny';
   const reason = decision.reason ?? '命中安全黑名单';
   return `命令被安全策略拦截 [${id}]: ${reason}`;
+}
+
+export function formatConfirmError(
+  decision: PolicyDecision,
+  action: 'deny' | 'timeout',
+): string {
+  const id = decision.ruleId ?? 'confirm';
+  const reason = decision.reason ?? '高危操作';
+  if (action === 'timeout') {
+    return `高危操作确认超时 [${id}]: ${reason}`;
+  }
+  return `用户拒绝了高危操作 [${id}]: ${reason}`;
 }

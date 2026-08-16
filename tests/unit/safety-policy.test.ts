@@ -1,12 +1,15 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
-  clearExtraPolicyRules,
+  applySafetyPolicyState,
   evaluatePolicy,
   evaluatePolicyStrict,
   formatDenyError,
   normalizeCommand,
+  resetSafetyPolicyState,
+  setDisabledConfirmRuleIds,
   setExtraPolicyRules,
   splitCommandSegments,
+  validateUserRule,
 } from '../../src/safety';
 import { toolRegistry } from '../../src/tools/registry';
 import { registerSSHTools } from '../../src/tools/ssh-tools';
@@ -26,7 +29,7 @@ describe('safety matcher', () => {
 
 describe('evaluatePolicy deny', () => {
   afterEach(() => {
-    clearExtraPolicyRules();
+    resetSafetyPolicyState();
   });
 
   it('允许普通诊断命令', () => {
@@ -34,7 +37,7 @@ describe('evaluatePolicy deny', () => {
     expect(evaluatePolicy('ssh_exec', { command: 'df -h' }).level).toBe('allow');
     expect(evaluatePolicy('ssh_exec', { command: 'cat /etc/passwd' }).level).toBe('allow');
     expect(evaluatePolicy('ssh_exec', { command: 'rm -rf /opt/myapp/cache' }).level).toBe(
-      'allow',
+      'confirm',
     );
   });
 
@@ -123,7 +126,7 @@ describe('evaluatePolicy deny', () => {
 describe('toolRegistry deny 硬拦截', () => {
   afterEach(() => {
     toolRegistry.reset();
-    clearExtraPolicyRules();
+    resetSafetyPolicyState();
   });
 
   it('黑名单命令不会调用 SSH', async () => {
@@ -169,7 +172,11 @@ describe('toolRegistry deny 硬拦截', () => {
   });
 });
 
-describe('evaluatePolicyStrict（命令卡，保留 confirm）', () => {
+describe('evaluatePolicyStrict（保留 confirm）', () => {
+  afterEach(() => {
+    resetSafetyPolicyState();
+  });
+
   it('诊断命令 allow', () => {
     expect(evaluatePolicyStrict('ssh_exec', { command: 'df -h' }).level).toBe('allow');
     expect(evaluatePolicyStrict('ssh_exec', { command: 'systemctl status nginx' }).level).toBe(
@@ -177,17 +184,132 @@ describe('evaluatePolicyStrict（命令卡，保留 confirm）', () => {
     );
   });
 
-  it('删除与重启为 confirm，Agent 路径仍降为 allow', () => {
+  it('删除与重启为 confirm，Agent 路径不再降级', () => {
     expect(evaluatePolicyStrict('ssh_exec', { command: 'rm -rf /opt/myapp/cache' }).level).toBe(
       'confirm',
     );
     expect(evaluatePolicyStrict('ssh_exec', { command: 'systemctl restart nginx' }).level).toBe(
       'confirm',
     );
-    expect(evaluatePolicy('ssh_exec', { command: 'rm -rf /opt/myapp/cache' }).level).toBe('allow');
+    expect(evaluatePolicy('ssh_exec', { command: 'rm -rf /opt/myapp/cache' }).level).toBe(
+      'confirm',
+    );
   });
 
   it('黑名单仍为 deny', () => {
     expect(evaluatePolicyStrict('ssh_exec', { command: 'reboot' }).level).toBe('deny');
+  });
+});
+
+describe('用户规则与 confirm 闸门', () => {
+  afterEach(() => {
+    toolRegistry.reset();
+    resetSafetyPolicyState();
+  });
+
+  it('用户 extra deny 与内置合并，最严优先', () => {
+    setExtraPolicyRules([
+      {
+        id: 'user.deny.echo',
+        level: 'deny',
+        tools: ['ssh_exec'],
+        pattern: String.raw`\becho\b`,
+        reason: '禁止 echo',
+        source: 'user',
+      },
+    ]);
+    expect(evaluatePolicy('ssh_exec', { command: 'echo hi' }).level).toBe('deny');
+    expect(evaluatePolicy('ssh_exec', { command: 'reboot' }).level).toBe('deny');
+  });
+
+  it('停用内置 confirm 后业务删除变为 allow', () => {
+    setDisabledConfirmRuleIds(['confirm.rm']);
+    expect(evaluatePolicyStrict('ssh_exec', { command: 'rm -rf /opt/myapp/cache' }).level).toBe(
+      'allow',
+    );
+  });
+
+  it('applySafetyPolicyState 注入用户规则', () => {
+    applySafetyPolicyState({
+      disabledConfirmIds: [],
+      userRules: [
+        {
+          id: 'user.deny.drop',
+          level: 'deny',
+          pattern: String.raw`drop\s+database`,
+          reason: '禁止删库',
+        },
+      ],
+    });
+    expect(evaluatePolicy('ssh_exec', { command: 'drop database foo' }).ruleId).toBe(
+      'user.deny.drop',
+    );
+  });
+
+  it('非法正则无法通过校验', () => {
+    expect(validateUserRule({ id: 'x', level: 'deny', pattern: '[', reason: 'bad' })).toMatch(
+      /正则/,
+    );
+    expect(
+      validateUserRule({
+        id: 'ok',
+        level: 'confirm',
+        pattern: String.raw`rm\s+-rf`,
+        reason: '删除',
+      }),
+    ).toBeNull();
+  });
+
+  it('confirm 无 handler 不调用 SSH', async () => {
+    toolRegistry.reset();
+    registerSSHTools();
+    const ssh = new MockSSHManager({ defaultStdout: 'should-not-run' });
+    const r = await toolRegistry.execute(
+      'ssh_exec',
+      { command: 'rm -rf /opt/myapp/cache' },
+      { sshManager: ssh },
+    );
+    expect(r.success).toBe(false);
+    expect(r.data).toMatchObject({ level: 'confirm', confirm: 'denied' });
+    expect(ssh.execCalls).toHaveLength(0);
+  });
+
+  it('confirm 批准后执行', async () => {
+    toolRegistry.reset();
+    registerSSHTools();
+    const ssh = new MockSSHManager({ defaultStdout: 'deleted' });
+    const r = await toolRegistry.execute(
+      'ssh_exec',
+      { command: 'rm -rf /opt/myapp/cache' },
+      {
+        sshManager: ssh,
+        onConfirmRequired: async () => 'approve',
+      },
+    );
+    expect(r.success).toBe(true);
+    expect(ssh.execCalls.length).toBeGreaterThan(0);
+    expect(r.data).toMatchObject({ confirm: 'approved' });
+  });
+
+  it('confirm 超时视为拒绝', async () => {
+    toolRegistry.reset();
+    registerSSHTools();
+    const ssh = new MockSSHManager();
+    const r = await toolRegistry.execute(
+      'ssh_exec',
+      { command: 'rm -rf /opt/myapp/cache' },
+      {
+        sshManager: ssh,
+        confirmTimeoutMs: 20,
+        onConfirmRequired: () =>
+          new Promise<'approve' | 'deny' | 'timeout'>(() => {
+            /* never resolve */
+          }),
+      },
+    );
+    expect(r.success).toBe(false);
+    expect(r.error).toMatch(/超时/);
+    expect(r.data).toMatchObject({ confirm: 'timeout' });
+    expect(ssh.execCalls).toHaveLength(0);
   });
 });

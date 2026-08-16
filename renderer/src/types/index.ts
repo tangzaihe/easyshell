@@ -15,6 +15,8 @@ export interface ServerRecord {
   passphrase?: string;
   description?: string;
   tags?: string;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface ServerFormValues {
@@ -94,8 +96,23 @@ export interface ToolCallEvent {
   durationMs?: number;
 }
 
+export interface PendingConfirm {
+  requestId: string;
+  tool: string;
+  args: Record<string, unknown>;
+  ruleId: string;
+  reason: string;
+}
+
 export interface AgentEvent {
-  type: 'thinking' | 'tool_call' | 'tool_result' | 'message' | 'done' | 'error';
+  type:
+    | 'thinking'
+    | 'tool_call'
+    | 'tool_result'
+    | 'message'
+    | 'done'
+    | 'error'
+    | 'confirm_required';
   sessionId: string;
   iteration?: number;
   tool?: string;
@@ -104,6 +121,35 @@ export interface AgentEvent {
   durationMs?: number;
   content?: string;
   error?: string;
+  requestId?: string;
+  ruleId?: string;
+  reason?: string;
+}
+
+export type ThemePreference = 'light' | 'dark' | 'system';
+
+export interface AppearanceSettings {
+  theme: ThemePreference;
+  fontSize: number;
+}
+
+export type SettingsTab = 'servers' | 'models' | 'appearance' | 'rules';
+
+export interface PolicyRuleView {
+  id: string;
+  level: 'deny' | 'confirm' | 'allow';
+  tools?: string[];
+  pattern?: string;
+  reason: string;
+  enabled?: boolean;
+  source?: 'builtin' | 'user' | 'server';
+}
+
+export interface SafetySnapshot {
+  builtinDeny: PolicyRuleView[];
+  builtinConfirm: PolicyRuleView[];
+  userRules: PolicyRuleView[];
+  disabledConfirmIds: string[];
 }
 
 /* ---------------- IPC API 表面 ---------------- */
@@ -143,6 +189,7 @@ export interface IpcApi {
     history: (sessionId: string) => Promise<MessageRecord[]>;
     sessions: () => Promise<AgentSession[]>;
     deleteSession: (sessionId: string) => Promise<{ ok: boolean }>;
+    confirm: (payload: { requestId: string; action: 'approve' | 'deny' }) => Promise<{ ok: boolean }>;
   };
   llm: {
     list: () => Promise<LLMConfigRecord[]>;
@@ -151,6 +198,20 @@ export interface IpcApi {
     delete: (id: number) => Promise<{ ok: boolean }>;
     activate: (id: number) => Promise<LLMConfigRecord | undefined>;
     active: () => Promise<LLMConfigRecord | undefined>;
+  };
+  settings: {
+    get: () => Promise<AppearanceSettings>;
+    set: (patch: Partial<AppearanceSettings>) => Promise<AppearanceSettings>;
+    nativeTheme: () => Promise<{ shouldUseDarkColors: boolean }>;
+    onNativeTheme: (cb: (shouldUseDarkColors: boolean) => void) => () => void;
+  };
+  safety: {
+    get: () => Promise<SafetySnapshot>;
+    save: (payload: {
+      userRules: PolicyRuleView[];
+      disabledConfirmIds: string[];
+    }) => Promise<SafetySnapshot>;
+    onChanged: (cb: (snapshot: SafetySnapshot) => void) => () => void;
   };
 }
 

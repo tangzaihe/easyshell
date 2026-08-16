@@ -4,18 +4,21 @@
 import { useEffect, useRef, useState } from 'react';
 import { App as AntApp, ConfigProvider, theme as antdTheme } from 'antd';
 import zhCN from 'antd/locale/zh_CN';
+import { applySafetyPolicyState } from '@easyshell/core/safety';
 import ServerPanel from './components/ServerPanel';
 import TerminalPanel from './components/TerminalPanel';
 import AgentPanel from './components/AgentPanel';
 import StatusBar from './components/StatusBar';
 import SettingsModal from './components/SettingsModal';
-import { useLLMStore, useServerStore } from './stores';
+import { useLLMStore, useServerStore, useUIStore } from './stores';
 
 const IS_MAC = typeof navigator !== 'undefined' && navigator.userAgent.includes('Macintosh');
 
 export default function App() {
   const fetchServers = useServerStore((s) => s.fetchServers);
   const fetchConfigs = useLLMStore((s) => s.fetchConfigs);
+  const hydrateAppearance = useUIStore((s) => s.hydrateAppearance);
+  const resolvedDark = useUIStore((s) => s.resolvedDark);
 
   const [leftWidth, setLeftWidth] = useState(260);
   const [rightWidth, setRightWidth] = useState(380);
@@ -29,7 +32,36 @@ export default function App() {
   useEffect(() => {
     fetchServers();
     fetchConfigs();
-  }, [fetchServers, fetchConfigs]);
+    void hydrateAppearance();
+    const loadSafety = async () => {
+      if (!window.api?.safety) return;
+      const snap = await window.api.safety.get();
+      applySafetyPolicyState({
+        userRules: snap.userRules,
+        disabledConfirmIds: snap.disabledConfirmIds,
+      });
+    };
+    void loadSafety();
+    const offSafety = window.api?.safety?.onChanged((snap) => {
+      applySafetyPolicyState({
+        userRules: snap.userRules,
+        disabledConfirmIds: snap.disabledConfirmIds,
+      });
+    });
+    const offTheme = window.api?.settings?.onNativeTheme((dark) => {
+      if (useUIStore.getState().themePreference === 'system') {
+        useUIStore.setState({ resolvedDark: dark });
+      }
+    });
+    return () => {
+      offSafety?.();
+      offTheme?.();
+    };
+  }, [fetchServers, fetchConfigs, hydrateAppearance]);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = resolvedDark ? 'dark' : 'light';
+  }, [resolvedDark]);
 
   useEffect(() => {
     const onMove = (ev: MouseEvent) => {
@@ -64,8 +96,12 @@ export default function App() {
     <ConfigProvider
       locale={zhCN}
       theme={{
-        algorithm: antdTheme.darkAlgorithm,
-        token: { colorPrimary: '#2f81f7', borderRadius: 6, colorBgLayout: '#1e1e1e' },
+        algorithm: resolvedDark ? antdTheme.darkAlgorithm : antdTheme.defaultAlgorithm,
+        token: {
+          colorPrimary: '#2f81f7',
+          borderRadius: 6,
+          colorBgLayout: resolvedDark ? '#1e1e1e' : '#ffffff',
+        },
       }}
     >
       {IS_MAC && <div className="titlebar-drag" />}

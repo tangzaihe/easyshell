@@ -31,7 +31,7 @@ const DEFAULT_SYSTEM_PROMPT = `你是一个专业的服务器运维智能助手(
 - 已经用工具执行过的命令,不要再当作「你可以执行」的脚本重复输出,除非用户明确还要一份手跑命令。
 
 安全原则:
-- 系统已启用命令黑名单硬拦截:命中策略的操作会被直接拒绝,不会在远程执行;
+- 系统已启用命令黑名单硬拦截与高危确认:命中黑名单的操作会被直接拒绝,不会在远程执行;命中高危规则的操作会暂停,等待用户批准后才执行;
 - 不执行可能导致数据丢失的操作(如未经确认的 rm -rf);
 - 不修改操作系统关键文件;
 - 不执行任何恶意操作;
@@ -132,7 +132,7 @@ export class AgentEngine extends EventEmitter {
           this.options.onToolCall?.(toolName, args);
 
           const start = Date.now();
-          const result = await toolRegistry.execute(toolName, args, this.toolContext);
+          const result = await toolRegistry.execute(toolName, args, this.buildExecuteContext());
           const durationMs = Date.now() - start;
 
           this.emit('tool_result', toolName, result, args, durationMs);
@@ -151,6 +151,7 @@ export class AgentEngine extends EventEmitter {
             toolCallId: call.id,
             content: this.formatToolResult(result),
           });
+          this.ensureNotAborted();
         }
         continue;
       }
@@ -184,6 +185,20 @@ export class AgentEngine extends EventEmitter {
     };
     this.emit('done', result);
     return result;
+  }
+
+  private buildExecuteContext(): ToolContext {
+    const onConfirmRequired = this.options.onConfirmRequired ?? this.toolContext.onConfirmRequired;
+    if (!onConfirmRequired) {
+      return this.toolContext;
+    }
+    return {
+      ...this.toolContext,
+      onConfirmRequired: async (req) => {
+        this.emit('confirm_required', req);
+        return onConfirmRequired(req);
+      },
+    };
   }
 
   private ensureNotAborted(): void {

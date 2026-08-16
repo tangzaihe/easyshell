@@ -1,4 +1,5 @@
-:root {
+:root,
+[data-theme='dark'] {
   --bg: #1e1e1e;
   --bg-panel: #252526;
   --bg-hover: #2a2d2e;
@@ -6,8 +7,28 @@
   --text: #d4d4d4;
   --text-dim: #9d9d9d;
   --accent: #2f81f7;
+  --bubble-user: #1f4b8a;
+  --bubble-user-fg: #eaf2ff;
+  --bubble-assistant: #333337;
+  --card-header: #2d2d30;
+  --scrollbar: #4a4a4a;
   --statusbar-h: 26px;
   --titlebar-h: 38px;
+}
+
+[data-theme='light'] {
+  --bg: #ffffff;
+  --bg-panel: #f3f3f3;
+  --bg-hover: #e8e8e8;
+  --border: #d0d0d0;
+  --text: #1e1e1e;
+  --text-dim: #6e6e6e;
+  --accent: #2f81f7;
+  --bubble-user: #1f4b8a;
+  --bubble-user-fg: #eaf2ff;
+  --bubble-assistant: #f0f0f0;
+  --card-header: #e8e8e8;
+  --scrollbar: #c0c0c0;
 }
 
 * {
@@ -314,12 +335,12 @@ body,
 }
 
 .chat-msg.user .chat-bubble {
-  background: #1f4b8a;
-  color: #eaf2ff;
+  background: var(--bubble-user);
+  color: var(--bubble-user-fg);
 }
 
 .chat-msg.assistant .chat-bubble {
-  background: #333337;
+  background: var(--bubble-assistant);
   color: var(--text);
   border: 1px solid var(--border);
 }
@@ -337,7 +358,7 @@ body,
   gap: 8px;
   padding: 6px 10px;
   cursor: pointer;
-  background: #2d2d30;
+  background: var(--card-header);
 }
 
 .tool-card-body {
@@ -580,7 +601,7 @@ body,
   justify-content: space-between;
   gap: 8px;
   padding: 4px 6px 4px 10px;
-  background: #2d2d30;
+  background: var(--card-header);
   min-height: 28px;
 }
 
@@ -659,6 +680,86 @@ body,
 
 /* ---------- macOS 拖拽区 ---------- */
 
+/* ---------- 系统设置 ---------- */
+
+.settings-layout {
+  display: flex;
+  min-height: 520px;
+}
+
+.settings-nav {
+  width: 168px;
+  border-right: 1px solid var(--border);
+  padding: 8px 0;
+}
+
+.settings-content {
+  flex: 1;
+  min-width: 0;
+  padding: 16px 20px 20px;
+  overflow: auto;
+  max-height: 560px;
+}
+
+.settings-pane-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.settings-hint {
+  color: var(--text-dim);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.settings-font-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
+  color: var(--text);
+}
+
+.settings-font-row > span:first-child {
+  width: 72px;
+  flex-shrink: 0;
+  font-size: 13px;
+}
+
+.confirm-card {
+  border: 1px solid #e5c07b;
+  border-radius: 8px;
+  padding: 12px;
+  background: var(--bg);
+}
+
+.confirm-card-title {
+  font-weight: 600;
+  color: var(--text);
+  margin-bottom: 6px;
+}
+
+.confirm-card-reason {
+  color: var(--text);
+  margin-bottom: 6px;
+}
+
+.confirm-card-meta {
+  color: var(--text-dim);
+  font-size: 12px;
+  margin-bottom: 8px;
+}
+
+.confirm-card-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 10px;
+}
+
 .titlebar-drag {
   height: var(--titlebar-h);
   -webkit-app-region: drag;
@@ -673,7 +774,7 @@ body,
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #4a4a4a;
+  background: var(--scrollbar);
   border-radius: 4px;
 }
 

@@ -15,12 +15,44 @@ import { AgentEngine } from '../agent/engine';
 import { registerSSHTools } from '../tools/ssh-tools';
 import { registerDiagnosticsTools } from '../tools/diagnostics';
 import { loadPlaybook, executePlaybook } from '../playbook/executor';
-import { LLMConfig, ServerProfile, SmartShellConfig } from '../types';
+import { LLMConfig, ServerProfile, SmartShellConfig, ConfirmAction, ConfirmRequest } from '../types';
 
 registerSSHTools();
 registerDiagnosticsTools();
 
 const VERSION = '0.2.0';
+
+const confirmRl: { current?: readline.Interface } = {};
+
+function safetyAssumeYes(): boolean {
+  return process.env.EASYSHELL_SAFETY_ASSUME_YES === '1';
+}
+
+async function askConfirm(req: ConfirmRequest): Promise<ConfirmAction> {
+  if (safetyAssumeYes()) return 'approve';
+  const prompt = chalk.yellow(
+    `\n⚠ 高危操作 [${req.ruleId}]\n  ${req.reason}\n  ${req.tool} ${JSON.stringify(req.args)}\n  批准执行? [y/N] `,
+  );
+  if (confirmRl.current) {
+    const answer = await new Promise<string>((resolve) => {
+      confirmRl.current!.question(prompt, resolve);
+    });
+    return /^\s*y(es)?\s*$/i.test(answer) ? 'approve' : 'deny';
+  }
+  if (!process.stdin.isTTY) {
+    console.error(chalk.red(`高危操作需要确认但当前非交互终端,已拒绝 [${req.ruleId}]`));
+    return 'deny';
+  }
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+  try {
+    const answer = await new Promise<string>((resolve) => {
+      rl.question(prompt, resolve);
+    });
+    return /^\s*y(es)?\s*$/i.test(answer) ? 'approve' : 'deny';
+  } finally {
+    rl.close();
+  }
+}
 
 interface InteractiveOptions {
   config?: string;
@@ -109,8 +141,9 @@ async function interactive(
       onAssistantMessage: (content) => {
         console.log(chalk.green(`\n${content}`));
       },
+      onConfirmRequired: askConfirm,
     },
-    { server, sshManager },
+    { server, sshManager, safetyAssumeYes: safetyAssumeYes() },
   );
 
   if (question) {
@@ -149,6 +182,8 @@ function startRepl(
 
   console.log(chalk.blue('\nEasyShell 交互终端(输入 help 查看帮助,exit 退出)'));
   rl.prompt();
+
+  confirmRl.current = rl;
 
   rl.on('line', async (line) => {
     const input = line.trim();
@@ -214,7 +249,13 @@ async function runPlaybook(playbookPath: string): Promise<void> {
 
   const result = await executePlaybook(
     playbook,
-    { server, sshManager: mgr, configPath: options.config },
+    {
+      server,
+      sshManager: mgr,
+      configPath: options.config,
+      safetyAssumeYes: safetyAssumeYes(),
+      onConfirmRequired: askConfirm,
+    },
     {
       onStepStart: (step, index) => {
         console.log(chalk.cyan(`\n[${index + 1}/${playbook.steps.length}] ${step.name || step.tool}`));

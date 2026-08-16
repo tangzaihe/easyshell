@@ -81,4 +81,54 @@ describe('AgentEngine (stub LLM)', () => {
 
     await expect(engine.run('go')).rejects.toThrow(/中止/);
   });
+
+  it('confirm 未批准时不调用 SSH', async () => {
+    const stub = new StubLLM([
+      {
+        type: 'tools',
+        calls: [{ name: 'ssh_exec', args: { command: 'rm -rf /tmp/x' } }],
+      },
+      { type: 'text', content: '已取消删除' },
+    ]);
+    const ssh = new MockSSHManager({ defaultStdout: 'gone' });
+    const engine = new AgentEngine(
+      TEST_LLM_CONFIG,
+      {
+        maxIterations: 5,
+        llm: stub,
+        tools: ['ssh_exec'],
+        onConfirmRequired: async () => 'deny',
+      },
+      { sshManager: ssh },
+    );
+    const result = await engine.run('删掉缓存');
+    expect(ssh.execCalls).toHaveLength(0);
+    expect(result.toolCallLog[0].result.success).toBe(false);
+    expect(result.toolCallLog[0].result.error).toMatch(/拒绝/);
+    expect(result.response).toBe('已取消删除');
+  });
+
+  it('confirm 批准后执行 SSH', async () => {
+    const stub = new StubLLM([
+      {
+        type: 'tools',
+        calls: [{ name: 'ssh_exec', args: { command: 'rm -rf /tmp/x' } }],
+      },
+      { type: 'text', content: '已删除' },
+    ]);
+    const ssh = new MockSSHManager({ defaultStdout: 'ok' });
+    const engine = new AgentEngine(
+      TEST_LLM_CONFIG,
+      {
+        maxIterations: 5,
+        llm: stub,
+        tools: ['ssh_exec'],
+        onConfirmRequired: async () => 'approve',
+      },
+      { sshManager: ssh },
+    );
+    const result = await engine.run('删掉缓存');
+    expect(ssh.execCalls.length).toBeGreaterThan(0);
+    expect(result.toolCallLog[0].result.success).toBe(true);
+  });
 });

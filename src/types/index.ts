@@ -71,11 +71,29 @@ export interface ToolDefinition {
   parameters?: Record<string, unknown>;
 }
 
+/** 高危命令确认请求 */
+export interface ConfirmRequest {
+  id: string;
+  tool: string;
+  args: Record<string, unknown>;
+  ruleId: string;
+  reason: string;
+  risk: 'confirm';
+}
+
+export type ConfirmAction = 'approve' | 'deny' | 'timeout';
+
 /** 工具执行上下文 */
 export interface ToolContext {
   server?: ServerProfile;
   sshManager?: SSHManager;
   configPath?: string;
+  /** 命中 confirm 时回调；缺省且未 assumeYes 则拒绝执行 */
+  onConfirmRequired?: (req: ConfirmRequest) => Promise<ConfirmAction>;
+  /** 仅跳过 confirm，永不跳过 deny（CLI 自动化） */
+  safetyAssumeYes?: boolean;
+  /** 确认等待超时，默认 120000ms */
+  confirmTimeoutMs?: number;
   [key: string]: unknown;
 }
 
@@ -178,6 +196,7 @@ export interface AgentEngineOptions {
     durationMs: number,
   ) => void;
   onAssistantMessage?: (content: string) => void;
+  onConfirmRequired?: (req: ConfirmRequest) => Promise<ConfirmAction>;
 }
 
 /* ---------------- 桌面端(数据库)相关类型 ---------------- */
@@ -218,6 +237,8 @@ export interface ServerRecord {
   passphrase?: string;
   description?: string;
   tags?: string;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 /** 数据库中的 LLM 配置记录 */
@@ -231,6 +252,13 @@ export interface LLMConfigRecord {
   temperature?: number;
   maxTokens?: number;
   isActive: boolean;
+}
+
+export type ThemePreference = 'light' | 'dark' | 'system';
+
+export interface AppearanceSettings {
+  theme: ThemePreference;
+  fontSize: number;
 }
 
 /** Agent 会话记录 */

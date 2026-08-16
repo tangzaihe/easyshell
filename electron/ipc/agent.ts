@@ -9,7 +9,7 @@ import { AgentEngine } from '../../src/agent/engine';
 import { ContextCompressor } from '../context/compressor';
 import { registerSSHTools } from '../../src/tools/ssh-tools';
 import { registerDiagnosticsTools } from '../../src/tools/diagnostics';
-import { AgentMessage, LLMConfig } from '../../src/types';
+import { AgentMessage, ConfirmAction, ConfirmRequest, LLMConfig } from '../../src/types';
 import { serverRecordToProfile, serverRecordToSSHConfig } from '../util';
 import { shouldArchiveOps, summarizeOpsEvent } from '../memory/ops-summarizer';
 import { ensureServerProfile, upsertProfileFromSysInfo } from '../memory/profile-collector';
@@ -24,7 +24,14 @@ export interface AgentStartParams {
 }
 
 export interface AgentEvent {
-  type: 'thinking' | 'tool_call' | 'tool_result' | 'message' | 'done' | 'error';
+  type:
+    | 'thinking'
+    | 'tool_call'
+    | 'tool_result'
+    | 'message'
+    | 'done'
+    | 'error'
+    | 'confirm_required';
   sessionId: string;
   iteration?: number;
   tool?: string;
@@ -33,6 +40,9 @@ export interface AgentEvent {
   durationMs?: number;
   content?: string;
   error?: string;
+  requestId?: string;
+  ruleId?: string;
+  reason?: string;
 }
 
 export function registerAgentIpc(
@@ -42,6 +52,22 @@ export function registerAgentIpc(
   pool: SSHPool,
 ): void {
   let currentEngine: AgentEngine | null = null;
+  const pendingConfirms = new Map<string, (action: ConfirmAction) => void>();
+
+  const settleConfirm = (requestId: string, action: ConfirmAction) => {
+    const resolve = pendingConfirms.get(requestId);
+    if (!resolve) return false;
+    pendingConfirms.delete(requestId);
+    resolve(action);
+    return true;
+  };
+
+  const denyAllConfirms = () => {
+    for (const [id, resolve] of pendingConfirms) {
+      resolve('deny');
+      pendingConfirms.delete(id);
+    }
+  };
 
   const sendEvent = (event: AgentEvent) => {
     const win = getWindow();
@@ -122,6 +148,20 @@ export function registerAgentIpc(
           sendEvent({ type: 'message', sessionId: sessionId!, content });
           db.insertMessage({ sessionId: sessionId!, role: 'assistant', content });
         },
+        onConfirmRequired: (req: ConfirmRequest) => {
+          sendEvent({
+            type: 'confirm_required',
+            sessionId: sessionId!,
+            requestId: req.id,
+            tool: req.tool,
+            args: req.args,
+            ruleId: req.ruleId,
+            reason: req.reason,
+          });
+          return new Promise<ConfirmAction>((resolve) => {
+            pendingConfirms.set(req.id, resolve);
+          });
+        },
       },
       { server: server ? serverRecordToProfile(server) : undefined, sshManager },
     );
@@ -141,6 +181,7 @@ export function registerAgentIpc(
         }),
       )
       .finally(() => {
+        denyAllConfirms();
         if (currentEngine === engine) currentEngine = null;
       });
 
@@ -149,8 +190,17 @@ export function registerAgentIpc(
 
   ipc.handle('agent:abort', () => {
     currentEngine?.abort();
+    denyAllConfirms();
     return { ok: true };
   });
+
+  ipc.handle(
+    'agent:confirm',
+    (_e, payload: { requestId: string; action: 'approve' | 'deny' }) => {
+      const ok = settleConfirm(payload.requestId, payload.action === 'approve' ? 'approve' : 'deny');
+      return { ok };
+    },
+  );
 
   ipc.handle('agent:history', (_e, sessionId: string) => db.listMessages(sessionId));
 

@@ -272,11 +272,11 @@ safety:
 | 阶段 | 内容 |
 |------|------|
 | **M1（已实现骨架）** | `src/safety` + 内置 deny；接入 `toolRegistry.execute`；单元测试 |
-| **M2** | Electron 确认卡片 + IPC；审计字段；默认规则微调 |
-| **M3** | 设置 UI + 每服务器策略；自定义规则；文档与 AGENTS.md 更新 |
+| **M2（已完成）** | Electron 确认卡片 + `agent:confirm` IPC；confirm 不再降为 allow；超时默认拒绝 |
+| **M3（部分完成）** | 系统设置「规则配置」+ 全局自定义规则；每服务器策略仍后续 |
 | **M4（可选）** | 终端侧软提示；规则导入导出；「高级解锁内置 deny」 |
 
-> 2026-08：已完成 **deny 硬拦截**（`src/safety` → `toolRegistry`）。confirm 暂停确认尚未实现，命中 confirm 级规则时暂不阻断。
+> 2026-08：deny 硬拦截与 **confirm 暂停确认** 均已接入 `toolRegistry` / `AgentEngine`。设置 UI 见 `docs/design-system-settings.md`。
 
 ## 11. 验收标准
 

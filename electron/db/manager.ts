@@ -8,11 +8,14 @@ import { initSchema } from './schema';
 import { decryptText, encryptText } from './crypto';
 import {
   AgentSessionRecord,
+  AppearanceSettings,
   KnowledgeCategory,
   LLMConfigRecord,
   MessageRecord,
   ServerRecord,
+  ThemePreference,
 } from '../../src/types';
+import { parseSafetyPolicyJson, SafetyPolicyState } from '../../src/safety/policy';
 
 export interface ServerInput {
   name: string;
@@ -155,6 +158,8 @@ export class DatabaseManager {
       passphrase: decryptText(r.passphrase as Buffer | null),
       description: (r.description as string | null) ?? undefined,
       tags: (r.tags as string | null) ?? undefined,
+      createdAt: (r.created_at as string | null) ?? undefined,
+      updatedAt: (r.updated_at as string | null) ?? undefined,
     };
   }
 
@@ -200,7 +205,10 @@ export class DatabaseManager {
       .prepare('SELECT * FROM llm_configs WHERE id = ?')
       .get(id) as unknown as Record<string, unknown> | undefined;
     if (!existing) throw new Error(`LLM 配置 ${id} 不存在`);
-    const merged = { ...this.mapLLMConfig(existing), ...data };
+    const mapped = this.mapLLMConfig(existing);
+    const merged = { ...mapped, ...data };
+    const apiKey =
+      data.apiKey === undefined || data.apiKey === '' ? mapped.apiKey : data.apiKey;
     this.db
       .prepare(
         `UPDATE llm_configs SET
@@ -214,7 +222,7 @@ export class DatabaseManager {
         name: merged.name,
         provider: merged.provider,
         baseURL: merged.baseURL,
-        apiKey: encryptText(merged.apiKey),
+        apiKey: encryptText(apiKey),
         model: merged.model,
         temperature: merged.temperature ?? null,
         maxTokens: merged.maxTokens ?? null,
@@ -505,5 +513,69 @@ export class DatabaseManager {
            )`,
       )
       .run(serverId, serverId, keepCount);
+  }
+
+  /* ================= 应用设置 ================= */
+
+  getAppSetting(key: string): string | undefined {
+    const row = this.db
+      .prepare('SELECT value FROM app_settings WHERE key = ?')
+      .get(key) as { value: string } | undefined;
+    return row?.value;
+  }
+
+  setAppSetting(key: string, value: string): void {
+    this.db
+      .prepare(
+        `INSERT INTO app_settings (key, value) VALUES (?, ?)
+         ON CONFLICT(key) DO UPDATE SET value=excluded.value`,
+      )
+      .run(key, value);
+  }
+
+  getAppearance(): AppearanceSettings {
+    const themeRaw = this.getAppSetting('appearance.theme');
+    const theme: ThemePreference =
+      themeRaw === 'light' || themeRaw === 'dark' || themeRaw === 'system' ? themeRaw : 'dark';
+    const fontRaw = this.getAppSetting('appearance.fontSize');
+    const fontSize = fontRaw ? Number(fontRaw) : 14;
+    return { theme, fontSize: Number.isFinite(fontSize) ? fontSize : 14 };
+  }
+
+  setAppearance(patch: Partial<AppearanceSettings>): AppearanceSettings {
+    if (patch.theme) this.setAppSetting('appearance.theme', patch.theme);
+    if (patch.fontSize != null) this.setAppSetting('appearance.fontSize', String(patch.fontSize));
+    return this.getAppearance();
+  }
+
+  /* ================= 安全策略 ================= */
+
+  getSafetyPolicy(): SafetyPolicyState {
+    const row = this.db
+      .prepare(`SELECT rules_json FROM safety_policies WHERE scope='global' ORDER BY id LIMIT 1`)
+      .get() as { rules_json: string } | undefined;
+    return parseSafetyPolicyJson(row?.rules_json);
+  }
+
+  saveSafetyPolicy(state: SafetyPolicyState): SafetyPolicyState {
+    const payload = JSON.stringify({
+      userRules: state.userRules ?? [],
+      disabledConfirmIds: state.disabledConfirmIds ?? [],
+    });
+    const existing = this.db
+      .prepare(`SELECT id FROM safety_policies WHERE scope='global' ORDER BY id LIMIT 1`)
+      .get() as { id: number } | undefined;
+    if (existing) {
+      this.db
+        .prepare(
+          `UPDATE safety_policies SET rules_json=?, updated_at=datetime('now','localtime') WHERE id=?`,
+        )
+        .run(payload, existing.id);
+    } else {
+      this.db
+        .prepare(`INSERT INTO safety_policies (scope, rules_json) VALUES ('global', ?)`)
+        .run(payload);
+    }
+    return this.getSafetyPolicy();
   }
 }

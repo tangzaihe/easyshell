@@ -54,12 +54,13 @@ test.describe('EasyShell smoke', () => {
   test('3. 配置 deepseek-v4-flash 模型', async ({ window }) => {
     test.skip(!LLM_API_KEY, '请设置环境变量 EASYSHELL_E2E_LLM_API_KEY');
 
-    // 打开 LLM 配置：状态栏
+    // 打开系统设置 → 模型列表：状态栏
     const statusLlm = window.locator('.status-bar .status-item').filter({ hasText: /未配置 LLM|·/ });
     await statusLlm.first().click();
 
-    const dialog = window.getByRole('dialog').filter({ hasText: 'LLM 配置' });
+    const dialog = window.getByRole('dialog').filter({ hasText: '系统设置' });
     await expect(dialog).toBeVisible();
+    await dialog.getByText('模型列表').click();
 
     // 若已有同名配置则编辑，否则新建
     const existingRow = dialog.locator('.ant-table-row').filter({ hasText: LLM_MODEL });

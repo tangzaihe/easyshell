@@ -27,6 +27,7 @@ export default function AgentPanel() {
   const thinking = useAgentStore((s) => s.thinking);
   const replyText = useAgentStore((s) => s.replyText);
   const toolCalls = useAgentStore((s) => s.toolCalls);
+  const pendingConfirm = useAgentStore((s) => s.pendingConfirm);
   const fetchSessions = useAgentStore((s) => s.fetchSessions);
   const selectSession = useAgentStore((s) => s.selectSession);
   const newSession = useAgentStore((s) => s.newSession);
@@ -49,7 +50,7 @@ export default function AgentPanel() {
 
   useEffect(() => {
     bodyRef.current?.scrollTo({ top: bodyRef.current.scrollHeight, behavior: 'smooth' });
-  }, [messages, replyText, toolCalls, thinking]);
+  }, [messages, replyText, toolCalls, thinking, pendingConfirm]);
 
   const handleToggleSessions = () => {
     setSessionsOpen((open) => {
@@ -148,7 +149,7 @@ export default function AgentPanel() {
               style={{ marginTop: 40 }}
             >
               {!llmActive ? (
-                <Button size="small" onClick={() => setSettingsOpen(true)}>
+                <Button size="small" onClick={() => setSettingsOpen(true, 'models')}>
                   配置模型
                 </Button>
               ) : null}
@@ -170,6 +171,46 @@ export default function AgentPanel() {
             return null;
           })}
 
+          {/* 高危确认 */}
+          {pendingConfirm && (
+            <div className="chat-msg assistant">
+              <div className="confirm-card">
+                <div className="confirm-card-title">需要确认后才能执行</div>
+                <div className="confirm-card-reason">{pendingConfirm.reason}</div>
+                <div className="confirm-card-meta">
+                  {pendingConfirm.ruleId} · {pendingConfirm.tool}
+                </div>
+                <pre className="cmd-confirm-code">
+                  {JSON.stringify(pendingConfirm.args, null, 2)}
+                </pre>
+                <div className="confirm-card-actions">
+                  <Button
+                    danger
+                    onClick={() =>
+                      void window.api.agent.confirm({
+                        requestId: pendingConfirm.requestId,
+                        action: 'deny',
+                      })
+                    }
+                  >
+                    拒绝
+                  </Button>
+                  <Button
+                    type="primary"
+                    onClick={() =>
+                      void window.api.agent.confirm({
+                        requestId: pendingConfirm.requestId,
+                        action: 'approve',
+                      })
+                    }
+                  >
+                    批准执行
+                  </Button>
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* 实时流式区域 */}
           {thinking && <div className="thinking-line">AI 思考中…</div>}
           {toolCalls.map((tc, i) => {
@@ -189,7 +230,9 @@ export default function AgentPanel() {
                         ? success
                           ? `✔ ${tc.durationMs}ms`
                           : '✘ 失败'
-                        : '执行中…'}
+                        : pendingConfirm
+                          ? '待确认…'
+                          : '执行中…'}
                     </span>
                     <DownOutlined style={{ fontSize: 10 }} />
                   </div>

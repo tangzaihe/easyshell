@@ -1,10 +1,11 @@
 /**
- * 系统设置弹窗:左侧导航 + 四页内容
+ * 系统设置弹窗:左侧导航 + 各页内容
  */
 import { Menu, Modal } from 'antd';
 import {
   BgColorsOutlined,
   CloudServerOutlined,
+  QuestionCircleOutlined,
   RobotOutlined,
   SafetyCertificateOutlined,
   SwapOutlined,
@@ -16,6 +17,7 @@ import ModelsPane from './settings/ModelsPane';
 import AppearancePane from './settings/AppearancePane';
 import RulesPane from './settings/RulesPane';
 import TransferPane from './settings/TransferPane';
+import HelpPane from './settings/HelpPane';
 
 const ITEMS = [
   { key: 'servers', icon: <CloudServerOutlined />, label: '服务器配置' },
@@ -23,6 +25,7 @@ const ITEMS = [
   { key: 'appearance', icon: <BgColorsOutlined />, label: '外观' },
   { key: 'transfer', icon: <SwapOutlined />, label: '文件传输' },
   { key: 'rules', icon: <SafetyCertificateOutlined />, label: '规则配置' },
+  { key: 'help', icon: <QuestionCircleOutlined />, label: '帮助 / 关于' },
 ];
 
 export default function SettingsModal() {
@@ -56,6 +59,7 @@ export default function SettingsModal() {
           {tab === 'appearance' && <AppearancePane />}
           {tab === 'transfer' && <TransferPane />}
           {tab === 'rules' && <RulesPane />}
+          {tab === 'help' && <HelpPane />}
         </div>
       </div>
     </Modal>

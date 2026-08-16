@@ -57,7 +57,7 @@ export default function CommandCard({ code, lang, closed }: Props) {
         : !connected
           ? '先连接服务器'
           : decision.level === 'deny'
-            ? decision.reason || '命令被安全策略拦截'
+            ? `已拦截：${decision.reason || '命中安全黑名单'}`
             : !value.trim()
               ? '命令为空'
               : undefined;
@@ -169,7 +169,7 @@ export default function CommandCard({ code, lang, closed }: Props) {
           {!closed
             ? '生成中…'
             : decision.level === 'deny'
-              ? decision.reason
+              ? `已拦截：${decision.reason || '命中安全黑名单'}`
               : sent
                 ? '已发送到终端'
                 : conn?.status === 'connecting'

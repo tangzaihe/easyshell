@@ -171,7 +171,7 @@ describe('toolRegistry deny 硬拦截', () => {
       { sshManager: ssh },
     );
     expect(r.success).toBe(false);
-    expect(r.error).toMatch(/安全策略拦截/);
+    expect(r.error).toMatch(/已拦截/);
     expect(r.data).toMatchObject({ blocked: true, ruleId: 'deny.fs.wipe' });
     expect(ssh.execCalls).toHaveLength(0);
   });

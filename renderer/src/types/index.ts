@@ -189,7 +189,7 @@ export interface TransferAttachment {
   size: number;
 }
 
-export type SettingsTab = 'servers' | 'models' | 'appearance' | 'rules' | 'transfer';
+export type SettingsTab = 'servers' | 'models' | 'appearance' | 'rules' | 'transfer' | 'help';
 
 export interface PolicyRuleView {
   id: string;
@@ -264,6 +264,7 @@ export interface IpcApi {
     delete: (id: number) => Promise<{ ok: boolean }>;
     activate: (id: number) => Promise<LLMConfigRecord | undefined>;
     active: () => Promise<LLMConfigRecord | undefined>;
+    probeTools: (id?: number) => Promise<{ ok: boolean; supportsTools: boolean; message: string }>;
   };
   settings: {
     get: () => Promise<AppSettings>;
@@ -279,6 +280,25 @@ export interface IpcApi {
     pickDirectory: () => Promise<{ canceled: true } | { canceled: false; path: string }>;
     nativeTheme: () => Promise<{ shouldUseDarkColors: boolean }>;
     onNativeTheme: (cb: (shouldUseDarkColors: boolean) => void) => () => void;
+  };
+  app: {
+    getVersion: () => Promise<string>;
+    openUserGuide: () => Promise<{ ok: boolean }>;
+    checkUpdate: () => Promise<{
+      state: string;
+      message: string;
+      version?: string;
+      percent?: number;
+    }>;
+    quitAndInstall: () => Promise<{ ok: boolean }>;
+    onUpdate: (
+      cb: (status: {
+        state: string;
+        message: string;
+        version?: string;
+        percent?: number;
+      }) => void,
+    ) => () => void;
   };
   safety: {
     get: () => Promise<SafetySnapshot>;

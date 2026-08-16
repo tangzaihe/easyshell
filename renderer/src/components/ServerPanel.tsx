@@ -187,7 +187,7 @@ export default function ServerPanel() {
               <div className="server-list">
                 {servers.length === 0 ? (
                   <Empty
-                    description="暂无服务器"
+                    description="暂无服务器。添加后点选即可打开中间的终端。"
                     style={{ padding: '20px 0' }}
                     image={Empty.PRESENTED_IMAGE_SIMPLE}
                   >

@@ -3,6 +3,9 @@
  */
 import { BrowserWindow, IpcMain } from 'electron';
 import { DatabaseManager, LLMConfigInput } from '../db/manager';
+import { LLMProvider } from '../../src/llm/provider';
+import { probeToolCalling } from '../../src/llm/probe-tools';
+import { toUserErrorMessage } from '../../src/errors/user-message';
 
 export function registerLlmIpc(
   ipc: IpcMain,
@@ -29,4 +32,29 @@ export function registerLlmIpc(
   });
 
   ipc.handle('llm:active', () => db.getActiveLLMConfig());
+
+  ipc.handle('llm:probeTools', async (_e, id?: number) => {
+    const rec =
+      typeof id === 'number'
+        ? db.listLLMConfigs().find((c) => c.id === id)
+        : db.getActiveLLMConfig();
+    if (!rec) {
+      return {
+        ok: false,
+        supportsTools: false,
+        message: toUserErrorMessage(new Error('未配置 LLM 模型,请先在设置中添加并激活'), 'llm'),
+      };
+    }
+    const llm = new LLMProvider({
+      provider: rec.provider,
+      baseURL: rec.baseURL,
+      apiKey: rec.apiKey || '',
+      model: rec.model,
+      temperature: rec.temperature,
+      maxTokens: rec.maxTokens,
+    });
+    return probeToolCalling({
+      chat: (messages, tools) => llm.chat(messages, tools, { toolChoice: 'required' }),
+    });
+  });
 }

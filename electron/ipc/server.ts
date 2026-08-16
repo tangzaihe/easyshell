@@ -7,6 +7,7 @@ import { SSHPool } from '../../src/ssh/manager';
 import { serverRecordToSSHConfig } from '../util';
 import { ensureServerProfile } from '../memory/profile-collector';
 import { editorFileCheck } from '../../src/ssh/editor-file';
+import { toUserErrorMessage } from '../../src/errors/user-message';
 
 export function registerServerIpc(
   ipc: IpcMain,
@@ -44,7 +45,7 @@ export function registerServerIpc(
       void ensureServerProfile(db, rec.id, conn);
       return { success: true, message: `连接成功 (${rec.host}:${rec.port})` };
     } catch (err) {
-      return { success: false, error: err instanceof Error ? err.message : String(err) };
+      return { success: false, error: toUserErrorMessage(err, 'ssh') };
     }
   });
 

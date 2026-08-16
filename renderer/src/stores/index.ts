@@ -69,13 +69,27 @@ export const useServerStore = create<ServerState>((set, get) => ({
 interface LLMState {
   configs: LLMConfigRecord[];
   active: LLMConfigRecord | null;
+  toolsProbe: { ok: boolean; supportsTools: boolean; message: string } | null;
   fetchConfigs: () => Promise<void>;
   activate: (id: number) => Promise<void>;
+  setToolsProbe: (result: { ok: boolean; supportsTools: boolean; message: string } | null) => void;
 }
+
+const TOOLS_PROBE_KEY = 'easyshell.toolsProbe';
 
 export const useLLMStore = create<LLMState>((set) => ({
   configs: [],
   active: null,
+  toolsProbe: (() => {
+    try {
+      const raw = localStorage.getItem(TOOLS_PROBE_KEY);
+      return raw
+        ? (JSON.parse(raw) as { ok: boolean; supportsTools: boolean; message: string })
+        : null;
+    } catch {
+      return null;
+    }
+  })(),
   fetchConfigs: async () => {
     const configs = await window.api.llm.list();
     set({ configs, active: configs.find((c) => c.isActive) ?? null });
@@ -84,6 +98,11 @@ export const useLLMStore = create<LLMState>((set) => ({
     await window.api.llm.activate(id);
     const configs = await window.api.llm.list();
     set({ configs, active: configs.find((c) => c.isActive) ?? null });
+  },
+  setToolsProbe: (result) => {
+    if (result) localStorage.setItem(TOOLS_PROBE_KEY, JSON.stringify(result));
+    else localStorage.removeItem(TOOLS_PROBE_KEY);
+    set({ toolsProbe: result });
   },
 }));
 
@@ -98,6 +117,7 @@ interface AgentState {
   replyText: string;
   toolCalls: ToolCallEvent[];
   pendingConfirm: PendingConfirm | null;
+  lastError: string | null;
   fetchSessions: () => Promise<void>;
   selectSession: (id: string | null) => Promise<void>;
   newSession: () => void;
@@ -120,6 +140,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
   replyText: '',
   toolCalls: [],
   pendingConfirm: null,
+  lastError: null,
 
   fetchSessions: async () => {
     const sessions = await window.api.agent.sessions();
@@ -127,7 +148,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
   },
 
   selectSession: async (id) => {
-    set({ currentSessionId: id, messages: [], replyText: '', toolCalls: [], thinking: false, pendingConfirm: null });
+    set({ currentSessionId: id, messages: [], replyText: '', toolCalls: [], thinking: false, pendingConfirm: null, lastError: null });
     if (!id) return;
     const messages = await window.api.agent.history(id);
     set({ messages });
@@ -142,6 +163,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
       thinking: false,
       streaming: false,
       pendingConfirm: null,
+      lastError: null,
     });
   },
 
@@ -161,6 +183,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
       replyText: '',
       toolCalls: [],
       pendingConfirm: null,
+      lastError: null,
       messages: [...get().messages, optimistic],
     });
     try {
@@ -177,8 +200,10 @@ export const useAgentStore = create<AgentState>((set, get) => ({
         ),
       }));
     } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
       set((s) => ({
         streaming: false,
+        lastError: msg,
         messages: s.messages.filter((m) => m.id !== optimisticId),
       }));
       throw err;
@@ -202,6 +227,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
       thinking: false,
       streaming: false,
       pendingConfirm: null,
+      lastError: null,
     });
   },
 }));
@@ -589,6 +615,7 @@ window.api?.agent?.onEvent((event: AgentEvent) => {
         replyText: '',
         toolCalls: [],
         pendingConfirm: null,
+        lastError: event.error ?? '对话出错',
       });
       break;
   }

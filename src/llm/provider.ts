@@ -32,7 +32,11 @@ export class LLMProvider {
    * 聊天补全 + 工具调用
    * 自动将 AgentMessage 转为 OpenAI 消息格式,ToolDefinition 转为 function calling 格式
    */
-  async chat(messages: AgentMessage[], tools?: ToolDefinition[]): Promise<LLMResponse> {
+  async chat(
+    messages: AgentMessage[],
+    tools?: ToolDefinition[],
+    opts?: { toolChoice?: 'auto' | 'required' },
+  ): Promise<LLMResponse> {
     const params: OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming = {
       model: this.config.model,
       messages: messages.map((m) => this.toOpenAIMessage(m)),
@@ -49,7 +53,7 @@ export class LLMProvider {
           parameters: (t.parameters ?? { type: 'object', properties: {} }) as never,
         },
       }));
-      params.tool_choice = 'auto';
+      params.tool_choice = opts?.toolChoice === 'required' ? 'required' : 'auto';
     }
 
     const completion = await this.client.chat.completions.create(params);

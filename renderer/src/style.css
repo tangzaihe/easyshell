@@ -898,10 +898,20 @@ body,
   font-size: var(--app-font-size);
 }
 
+.center-empty-steps li.done {
+  color: var(--text);
+}
+
 .center-empty-actions {
   display: flex;
   gap: 8px;
   margin-top: 4px;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+
+.agent-error-banner {
+  margin: 8px 12px 0;
 }
 
 .conn-banner {

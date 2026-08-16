@@ -204,7 +204,7 @@ export function evaluatePolicy(
 export function formatDenyError(decision: PolicyDecision): string {
   const id = decision.ruleId ?? 'deny';
   const reason = decision.reason ?? '命中安全黑名单';
-  return `命令被安全策略拦截 [${id}]: ${reason}`;
+  return `已拦截，不会在远程执行 [${id}]: ${reason}`;
 }
 
 export function formatConfirmError(

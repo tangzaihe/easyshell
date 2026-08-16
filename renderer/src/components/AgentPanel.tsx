@@ -2,7 +2,7 @@
  * 右栏:AI 对话面板(消息流 + 工具调用卡片 + 流式输出)
  */
 import { useEffect, useRef, useState } from 'react';
-import { App as AntApp, Button, Dropdown, Empty, Spin } from 'antd';
+import { App as AntApp, Alert, Button, Dropdown, Empty, Spin } from 'antd';
 import type { MenuProps } from 'antd';
 import {
   CheckOutlined,
@@ -53,7 +53,9 @@ export default function AgentPanel() {
   const llmActive = useLLMStore((s) => s.active);
   const llmConfigs = useLLMStore((s) => s.configs);
   const activateLlm = useLLMStore((s) => s.activate);
+  const toolsProbe = useLLMStore((s) => s.toolsProbe);
   const setSettingsOpen = useUIStore((s) => s.setSettingsOpen);
+  const setAddServerOpen = useUIStore((s) => s.setAddServerOpen);
   const sessions = useAgentStore((s) => s.sessions);
   const currentSessionId = useAgentStore((s) => s.currentSessionId);
   const messages = useAgentStore((s) => s.messages);
@@ -62,6 +64,7 @@ export default function AgentPanel() {
   const replyText = useAgentStore((s) => s.replyText);
   const toolCalls = useAgentStore((s) => s.toolCalls);
   const pendingConfirm = useAgentStore((s) => s.pendingConfirm);
+  const lastError = useAgentStore((s) => s.lastError);
   const fetchSessions = useAgentStore((s) => s.fetchSessions);
   const selectSession = useAgentStore((s) => s.selectSession);
   const newSession = useAgentStore((s) => s.newSession);
@@ -289,23 +292,56 @@ export default function AgentPanel() {
 
       <div className="panel-body">
         <div className="chat-body" ref={bodyRef}>
+          {lastError ? (
+            <Alert
+              type="error"
+              showIcon
+              closable
+              className="agent-error-banner"
+              message={lastError}
+              onClose={() => useAgentStore.setState({ lastError: null })}
+            />
+          ) : null}
           {messages.length === 0 && !streaming ? (
             <Empty
               description={
                 !server
-                  ? '请先选择一台服务器'
+                  ? '请先添加或点选一台服务器'
                   : !llmActive
-                    ? '先配置模型，再开始运维对话'
-                    : `与 ${server.name} 对话,让 AI 帮你运维`
+                    ? '先添加并激活一个支持工具调用的模型'
+                    : toolsProbe && !toolsProbe.ok
+                      ? toolsProbe.message
+                      : toolsProbe && !toolsProbe.supportsTools
+                      ? '当前模型可能不能代执行，只能聊天'
+                      : !toolsProbe
+                        ? '建议先测试工具调用，确认模型能代操作'
+                        : `与 ${server.name} 对话，让 AI 帮你运维`
               }
               image={Empty.PRESENTED_IMAGE_SIMPLE}
               style={{ marginTop: 40 }}
             >
-              {!llmActive ? (
-                <Button size="small" onClick={() => setSettingsOpen(true, 'models')}>
-                  配置模型
-                </Button>
-              ) : null}
+              <div className="center-empty-actions">
+                {!server && (
+                  <Button size="small" type="primary" onClick={() => setAddServerOpen(true)}>
+                    添加服务器
+                  </Button>
+                )}
+                {!llmActive && (
+                  <Button size="small" onClick={() => setSettingsOpen(true, 'models')}>
+                    配置模型
+                  </Button>
+                )}
+                {llmActive && !toolsProbe && (
+                  <Button size="small" onClick={() => setSettingsOpen(true, 'models')}>
+                    测试工具调用
+                  </Button>
+                )}
+                {llmActive && toolsProbe && !toolsProbe.supportsTools && (
+                  <Button size="small" onClick={() => setSettingsOpen(true, 'models')}>
+                    更换模型
+                  </Button>
+                )}
+              </div>
             </Empty>
           ) : null}
 

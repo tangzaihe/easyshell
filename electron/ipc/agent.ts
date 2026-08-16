@@ -16,6 +16,7 @@ import {
   PrivilegeAction,
 } from '../../src/types';
 import { PRIVILEGE_USER_TIMEOUT_MS } from '../../src/safety/privilege';
+import { toUserErrorMessage } from '../../src/errors/user-message';
 import { serverRecordToProfile, serverRecordToSSHConfig } from '../util';
 import { shouldArchiveOps, summarizeOpsEvent } from '../memory/ops-summarizer';
 import { ensureServerProfile, upsertProfileFromSysInfo } from '../memory/profile-collector';
@@ -341,7 +342,7 @@ export function registerAgentIpc(
         sendEvent({
           type: 'error',
           sessionId,
-          error: err instanceof Error ? err.message : String(err),
+          error: toUserErrorMessage(err, 'llm'),
         }),
       )
       .finally(() => {
@@ -398,7 +399,9 @@ export function registerAgentIpc(
 
 function resolveActiveLLMConfig(db: DatabaseManager): LLMConfig {
   const active = db.getActiveLLMConfig();
-  if (!active) throw new Error('未配置 LLM 模型,请先在设置中添加并激活');
+  if (!active) {
+    throw new Error(toUserErrorMessage(new Error('未配置 LLM 模型,请先在设置中添加并激活'), 'llm'));
+  }
   return {
     provider: active.provider,
     baseURL: active.baseURL,

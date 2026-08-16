@@ -161,6 +161,12 @@ const api = {
     delete: (id: number) => ipcRenderer.invoke('llm:delete', id),
     activate: (id: number) => ipcRenderer.invoke('llm:activate', id),
     active: () => ipcRenderer.invoke('llm:active'),
+    probeTools: (id?: number) =>
+      ipcRenderer.invoke('llm:probeTools', id) as Promise<{
+        ok: boolean;
+        supportsTools: boolean;
+        message: string;
+      }>,
   },
   settings: {
     get: () => ipcRenderer.invoke('settings:get'),
@@ -188,6 +194,33 @@ const api = {
       const listener = (_e: IpcRendererEvent, dark: boolean) => cb(dark);
       ipcRenderer.on('settings:nativeThemeChanged', listener);
       return () => ipcRenderer.removeListener('settings:nativeThemeChanged', listener);
+    },
+  },
+  app: {
+    getVersion: () => ipcRenderer.invoke('app:getVersion') as Promise<string>,
+    openUserGuide: () => ipcRenderer.invoke('app:openUserGuide') as Promise<{ ok: boolean }>,
+    checkUpdate: () =>
+      ipcRenderer.invoke('app:checkUpdate') as Promise<{
+        state: string;
+        message: string;
+        version?: string;
+        percent?: number;
+      }>,
+    quitAndInstall: () => ipcRenderer.invoke('app:quitAndInstall') as Promise<{ ok: boolean }>,
+    onUpdate: (
+      cb: (status: {
+        state: string;
+        message: string;
+        version?: string;
+        percent?: number;
+      }) => void,
+    ) => {
+      const listener = (
+        _e: IpcRendererEvent,
+        status: { state: string; message: string; version?: string; percent?: number },
+      ) => cb(status);
+      ipcRenderer.on('app:update', listener);
+      return () => ipcRenderer.removeListener('app:update', listener);
     },
   },
   safety: {

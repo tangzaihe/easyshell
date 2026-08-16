@@ -266,17 +266,24 @@ function CenterEmpty() {
   const setAddServerOpen = useUIStore((s) => s.setAddServerOpen);
   const setSettingsOpen = useUIStore((s) => s.setSettingsOpen);
   const hasServers = servers.length > 0;
+  const setupDone = hasServers && !!active;
 
   return (
     <div className="center-empty">
-      <div className="center-empty-title">{hasServers ? '选择一台服务器' : '开始使用 EasyShell'}</div>
-      {hasServers ? (
+      <div className="center-empty-title">
+        {setupDone ? '选择一台服务器' : '开始使用 EasyShell'}
+      </div>
+      {setupDone ? (
         <p className="center-empty-desc">在左侧点选服务器后，这里会打开 SSH 终端。</p>
       ) : (
         <ol className="center-empty-steps">
-          <li>添加一台服务器</li>
-          <li>在左侧点选以连接 SSH</li>
-          <li>在右侧描述运维需求</li>
+          <li className={hasServers ? 'done' : undefined}>
+            {hasServers ? '已添加服务器' : '添加一台服务器'}
+          </li>
+          <li className={active ? 'done' : undefined}>
+            {active ? '已配置并激活模型' : '配置并激活一个支持工具调用的模型'}
+          </li>
+          <li>点选服务器，在右侧发一句「帮我看一下系统负载」</li>
         </ol>
       )}
       <div className="center-empty-actions">
@@ -286,7 +293,7 @@ function CenterEmpty() {
           </Button>
         )}
         {!active && (
-          <Button onClick={() => setSettingsOpen(true)}>配置模型</Button>
+          <Button onClick={() => setSettingsOpen(true, 'models')}>配置模型</Button>
         )}
       </div>
     </div>

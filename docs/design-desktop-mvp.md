@@ -1,6 +1,6 @@
 # EasyShell 桌面客户端 MVP 设计
 
-> 对应技术文档 §6、§7。本设计基于 smartshell v0.2 架构,以 easyshell 为产品名落地。
+> 对应技术文档 §6、§7。本设计基于 EasyShell v0.2 架构落地。
 
 ## 目标
 

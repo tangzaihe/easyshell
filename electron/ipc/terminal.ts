@@ -7,6 +7,7 @@ import { ClientChannel } from 'ssh2';
 import { DatabaseManager } from '../db/manager';
 import { SSHConnectionManager, SSHPool } from '../../src/ssh/manager';
 import { serverRecordToSSHConfig } from '../util';
+import { toUserErrorMessage } from '../../src/errors/user-message';
 
 interface TerminalSession {
   serverId: number;
@@ -44,24 +45,30 @@ export function registerTerminalIpc(
       if (!rec) throw new Error('服务器不存在');
 
       killTerminal(serverId);
-      const conn = pool.acquire(serverRecordToSSHConfig(rec));
-      await conn.connect();
-      const stream = await conn.openShell({ cols, rows });
+      try {
+        const conn = pool.acquire(serverRecordToSSHConfig(rec));
+        await conn.connect();
+        const stream = await conn.openShell({ cols, rows });
 
-      const send = (channel: string, ...args: unknown[]) => {
-        const win = getWindow();
-        if (win && !win.isDestroyed()) win.webContents.send(channel, ...args);
-      };
+        const send = (channel: string, ...args: unknown[]) => {
+          const win = getWindow();
+          if (win && !win.isDestroyed()) win.webContents.send(channel, ...args);
+        };
 
-      stream.on('data', (d: Buffer) => send('terminal:onData', serverId, d.toString()));
-      stream.on('close', () => {
-        send('terminal:onExit', serverId, 0);
-        terminals.delete(serverId);
-      });
-      stream.on('error', (err: Error) => send('terminal:onExit', serverId, -1, String(err)));
+        stream.on('data', (d: Buffer) => send('terminal:onData', serverId, d.toString()));
+        stream.on('close', () => {
+          send('terminal:onExit', serverId, 0);
+          terminals.delete(serverId);
+        });
+        stream.on('error', (err: Error) =>
+          send('terminal:onExit', serverId, -1, toUserErrorMessage(err, 'ssh')),
+        );
 
-      terminals.set(serverId, { serverId, conn, stream });
-      return { ok: true };
+        terminals.set(serverId, { serverId, conn, stream });
+        return { ok: true };
+      } catch (err) {
+        throw new Error(toUserErrorMessage(err, 'ssh'));
+      }
     },
   );
 

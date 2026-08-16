@@ -2,7 +2,7 @@
  * 应用主布局:三栏(服务器列表 | 终端 | Agent 对话)+ 底部状态栏 + 拖拽调整
  */
 import { useEffect, useRef, useState } from 'react';
-import { App as AntApp, ConfigProvider, theme as antdTheme } from 'antd';
+import { App as AntApp, Button, ConfigProvider, theme as antdTheme } from 'antd';
 import zhCN from 'antd/locale/zh_CN';
 import { applySafetyPolicyState } from '@easyshell/core/safety';
 import ServerPanel from './components/ServerPanel';
@@ -13,6 +13,35 @@ import SettingsModal from './components/SettingsModal';
 import { useLLMStore, useServerStore, useUIStore } from './stores';
 
 const IS_MAC = typeof navigator !== 'undefined' && navigator.userAgent.includes('Macintosh');
+
+function UpdateNotifier() {
+  const { notification } = AntApp.useApp();
+  const setSettingsOpen = useUIStore((s) => s.setSettingsOpen);
+
+  useEffect(() => {
+    const off = window.api?.app?.onUpdate((status) => {
+      if (status.state === 'downloaded') {
+        notification.info({
+          message: '更新已下载',
+          description: status.message,
+          btn: (
+            <Button size="small" type="primary" onClick={() => setSettingsOpen(true, 'help')}>
+              去安装
+            </Button>
+          ),
+        });
+      } else if (status.state === 'available') {
+        notification.info({
+          message: '发现新版本',
+          description: status.message,
+        });
+      }
+    });
+    return () => off?.();
+  }, [notification, setSettingsOpen]);
+
+  return null;
+}
 
 export default function App() {
   const fetchServers = useServerStore((s) => s.fetchServers);
@@ -132,6 +161,7 @@ export default function App() {
           <StatusBar />
         </div>
         <SettingsModal />
+        <UpdateNotifier />
       </AntApp>
     </ConfigProvider>
   );

@@ -19,6 +19,17 @@ files:
 asarUnpack:
   - node_modules/better-sqlite3/**/*
 
+# 打包进 resources，供设置 → 帮助打开。不要写进 files（docs 已排除）。
+extraResources:
+  - from: docs/user-guide.md
+    to: user-guide.md
+
+# 未配置 publish 时检查更新会提示「未配置更新源」，不会崩溃。
+# 渠道就绪后取消注释，例如：
+# publish:
+#   provider: generic
+#   url: https://example.com/easyshell-updates
+
 win:
   target:
     - nsis

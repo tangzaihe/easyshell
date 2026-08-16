@@ -1,8 +1,8 @@
-# SmartShell 项目技术文档
+# EasyShell 项目技术文档
 
 
 
-> **版本**: v0.2.0 | **日期**: 2026-08-13 | **许可证**: MIT
+> **版本**: v1.0.0 | **日期**: 2026-08-16 | **许可证**: MIT | 曾用名 SmartShell
 
 
 
@@ -86,7 +86,7 @@
 
 
 
-SmartShell 是一个 **LLM 驱动的智能服务器运维 Agent**。用户通过自然语言对话，让 AI 自主编排 SSH 命令执行、文件传输、服务管理等运维操作。
+EasyShell（曾用名 SmartShell）是一个 **LLM 驱动的智能服务器运维 Agent**。用户通过自然语言对话，让 AI 自主编排 SSH 命令执行、文件传输、服务管理等运维操作。
 
 
 
@@ -312,7 +312,7 @@ SmartShell 是一个 **LLM 驱动的智能服务器运维 Agent**。用户通过
 
 ```
 
-smartshell/
+easyshell/
 
 ├── package.json                        # 根配置（Electron 主进程）
 
@@ -820,7 +820,7 @@ engine.run(userInput, history?, knowledge?)
 
 
 
-1. **初始化数据库** — 在 `app.getPath('userData')` 下创建 `smartshell.db`
+1. **初始化数据库** — 在 `app.getPath('userData')` 下创建 `easyshell.db`
 
 2. **创建窗口** — 1400x900，最小 800x500，`titleBarStyle: 'hiddenInset'`（macOS 原生红绿灯），深色背景 `#1e1e1e`
 

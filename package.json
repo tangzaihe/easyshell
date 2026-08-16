@@ -1,6 +1,6 @@
 {
   "name": "easyshell",
-  "version": "0.2.0",
+  "version": "1.0.0",
   "description": "LLM 驱动的智能服务器运维 Agent — Electron 桌面端",
   "main": "dist-electron/electron/main.js",
   "author": "aven7c",
@@ -26,6 +26,7 @@
   },
   "dependencies": {
     "better-sqlite3": "^11.8.0",
+    "electron-updater": "^6.8.9",
     "openai": "^4.77.0",
     "ssh2": "^1.16.0"
   },

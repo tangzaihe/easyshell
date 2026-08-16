@@ -1,6 +1,6 @@
 # EasyShell — Agent Guide
 
-LLM-driven server ops agent: **Electron desktop**. Product name is **EasyShell** (`easyshell`); some types/docs still say SmartShell — prefer EasyShell in new code/UI copy.
+LLM-driven server ops agent: **Electron desktop**. Product name is **EasyShell** (`easyshell`).
 
 ## Architecture
 
@@ -13,7 +13,7 @@ LLM-driven server ops agent: **Electron desktop**. Product name is **EasyShell**
 
 Desktop config lives in SQLite under `app.getPath('userData')` (not YAML).
 
-**IPC groups:** `server:*` · `terminal:*` · `agent:*` · `llm:*` · `settings:*` / `safety:*` (via `electron/preload.ts` → `window.api`).
+**IPC groups:** `server:*` · `terminal:*` · `agent:*` · `llm:*` · `settings:*` / `safety:*` · `app:*` (via `electron/preload.ts` → `window.api`).
 
 ## Commands
 
@@ -45,7 +45,7 @@ Defined in `src/types/index.ts`: `LLMConfig`, `SSHConfig`, `ServerProfile`, `Age
 
 | Doc | Topic |
 |-----|--------|
-| `docs/project-overview.md` | Full technical overview (may still say SmartShell) |
+| `docs/project-overview.md` | Full technical overview |
 | `docs/design-desktop-mvp.md` | Desktop MVP / IPC / layout |
 | `docs/design-context-compression.md` | Token compression |
 | `docs/design-server-memory.md` | Server knowledge / notes |
@@ -54,6 +54,7 @@ Defined in `src/types/index.ts`: `LLMConfig`, `SSHConfig`, `ServerProfile`, `Age
 | `docs/design-system-settings.md` | Desktop system settings (servers / models / appearance / rules) |
 | `docs/design-web-ui.md` | Future web UI (not current) |
 | `docs/product-mvp-analysis.md` | Product analysis / MVP completeness |
+| `docs/plan-p0-v1.md` | P0 / v1.0 收口实现计划 |
 
 ## Out of scope / caution
 

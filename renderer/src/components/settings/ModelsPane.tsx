@@ -4,6 +4,7 @@
 import { useEffect, useState } from 'react';
 import {
   App as AntApp,
+  Alert,
   Button,
   Collapse,
   Form,
@@ -30,9 +31,12 @@ export default function ModelsPane() {
   const { message } = AntApp.useApp();
   const configs = useLLMStore((s) => s.configs);
   const fetchConfigs = useLLMStore((s) => s.fetchConfigs);
+  const setToolsProbe = useLLMStore((s) => s.setToolsProbe);
+  const toolsProbe = useLLMStore((s) => s.toolsProbe);
   const [form] = Form.useForm<LLMConfigFormValues>();
   const [editingId, setEditingId] = useState<number | null>(null);
   const [hasSavedKey, setHasSavedKey] = useState(false);
+  const [probingId, setProbingId] = useState<number | 'active' | null>(null);
 
   useEffect(() => {
     fetchConfigs();
@@ -41,20 +45,41 @@ export default function ModelsPane() {
     form.resetFields();
   }, [fetchConfigs, form]);
 
+  const runProbe = async (id?: number) => {
+    setProbingId(id ?? 'active');
+    try {
+      const result = await window.api.llm.probeTools(id);
+      setToolsProbe(result);
+      if (!result.ok) message.error(result.message);
+      else if (result.supportsTools) message.success(result.message);
+      else message.warning(result.message);
+    } catch (err) {
+      message.error(err instanceof Error ? err.message : String(err));
+    } finally {
+      setProbingId(null);
+    }
+  };
+
   const handleSave = async () => {
     const values = await form.validateFields();
+    let id = editingId;
     if (editingId) {
       const payload: Partial<LLMConfigFormValues> = { ...values };
       if (!values.apiKey) delete payload.apiKey;
       await window.api.llm.update(editingId, payload);
     } else {
-      await window.api.llm.create(values);
+      const created = await window.api.llm.create(values);
+      id = created.id;
+      if (!useLLMStore.getState().active) {
+        await window.api.llm.activate(created.id);
+      }
     }
     message.success('已保存');
     setEditingId(null);
     setHasSavedKey(false);
     form.resetFields();
-    fetchConfigs();
+    await fetchConfigs();
+    if (id != null) void runProbe(id);
   };
 
   const handleEdit = (record: LLMConfigRecord) => {
@@ -102,7 +127,7 @@ export default function ModelsPane() {
     { title: '模型', dataIndex: 'model', width: 140 },
     {
       title: '操作',
-      width: 200,
+      width: 260,
       render: (_: unknown, record) => (
         <Space>
           {!record.isActive && (
@@ -112,6 +137,14 @@ export default function ModelsPane() {
           )}
           <Button size="small" type="link" onClick={() => handleEdit(record)}>
             编辑
+          </Button>
+          <Button
+            size="small"
+            type="link"
+            loading={probingId === record.id}
+            onClick={() => void runProbe(record.id)}
+          >
+            测试工具调用
           </Button>
           <Button size="small" type="link" danger onClick={() => handleDelete(record)}>
             删除
@@ -123,6 +156,14 @@ export default function ModelsPane() {
 
   return (
     <>
+      {toolsProbe && !toolsProbe.supportsTools && (
+        <Alert
+          type={toolsProbe.ok ? 'warning' : 'error'}
+          showIcon
+          message={toolsProbe.message}
+          style={{ marginBottom: 12 }}
+        />
+      )}
       <div className="settings-section-label">已有配置</div>
       <Table<LLMConfigRecord>
         rowKey="id"
@@ -198,6 +239,13 @@ export default function ModelsPane() {
               取消编辑
             </Button>
           )}
+          <Button
+            loading={probingId !== null}
+            disabled={configs.length === 0 && editingId == null}
+            onClick={() => void runProbe(editingId ?? undefined)}
+          >
+            测试工具调用
+          </Button>
         </Space>
       </Form>
     </>

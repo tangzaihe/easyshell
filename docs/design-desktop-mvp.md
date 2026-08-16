@@ -4,7 +4,7 @@
 
 ## 目标
 
-将 CLI 版智能运维 Agent 演化为 **Electron 桌面应用**,提供 VSCode 风格的三栏布局:
+将智能运维 Agent 做成 **Electron 桌面应用**,提供 VSCode 风格的三栏布局:
 
 | 栏 | 内容 | 技术 |
 |----|------|------|
@@ -19,14 +19,14 @@
 1. **IPC 通信,非 HTTP/WebSocket**
    主进程直接持有 SSH 连接与 Agent 引擎,通过 `ipcMain.handle` + `webContents.send` 通信,无网络端口暴露、无序列化开销。
 
-2. **核心引擎零改动复用**
-   `src/` 下的 AgentEngine / SSHManager / ToolRegistry 从 CLI 迁移,改动率低于 5%。桌面端仅新增:
+2. **核心引擎放在 `src/`**
+   `src/` 下的 AgentEngine / SSHManager / ToolRegistry 由桌面端调用。桌面端另有:
    - `electron/db/`(SQLite 持久化 + safeStorage 加密)
-   - `electron/ipc/`(四组 IPC 处理器)
+   - `electron/ipc/`(IPC 处理器)
    - `electron/context/`(上下文压缩器)
 
-3. **双入口共存**
-   CLI(`src/cli/index.ts`)与 Electron(`electron/main.ts`)共享同一套核心引擎。
+3. **单一入口**
+   产品入口为 Electron(`electron/main.ts`)；`src/` 是共享引擎，不再提供 CLI。
 
 4. **事件驱动**
    AgentEngine 继承 EventEmitter,通过 `webContents.send('agent:event', ...)` 将流式事件推送到渲染进程。

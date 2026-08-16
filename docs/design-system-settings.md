@@ -17,7 +17,7 @@
 | 服务器配置 | 列表、新增/编辑/删除/测试连接；复用 `ServerFormModal` |
 | 模型列表 | 原 LLM CRUD + 激活；编辑时 API Key 留空表示不改 |
 | 外观 | 浅色 / 深色 / 跟随系统；界面字体与终端字体 12–18px |
-| 规则配置 | 内置 + 自定义「风险确认 / 黑名单」；仅约束 AI/Playbook |
+| 规则配置 | 内置 + 自定义「风险确认 / 黑名单」；仅约束 AI 代执行 |
 
 ## 持久化（SQLite）
 
@@ -38,7 +38,6 @@ IPC：`settings:get/set`、`settings:nativeTheme`、`safety:get/save`、`agent:c
 
 - 自定义规则写入 SQLite 并注入 `setExtraPolicyRules`
 - 内置 confirm 可停用；内置 deny 不可关
-- Agent / Playbook：`evaluatePolicyStrict`；confirm 暂停，桌面右栏确认卡片，120s 超时拒绝
-- CLI：`EASYSHELL_SAFETY_ASSUME_YES=1` 仅跳过 confirm
+- Agent：`evaluatePolicyStrict`；confirm 暂停，桌面右栏确认卡片，120s 超时拒绝
 
 不拦截用户在 xterm 中的手动输入。每服务器策略覆盖不在本轮。

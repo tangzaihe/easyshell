@@ -24,7 +24,7 @@
 ### 1.2 非范围（本计划不强制）
 
 - 向量检索、facts/constraints 新 category  
-- CLI 记忆通路  
+- CLI 记忆通路（已移除，仅桌面 SQLite）  
 - 用 LLM 做记忆质量评判  
 - 改 Electron UI 交互（除冒烟可见副作用）
 

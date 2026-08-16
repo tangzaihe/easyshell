@@ -71,5 +71,4 @@
 
 - `facts` / `constraints` 独立 category;
 - 会话结束可选 LLM 提炼(默认仍确定性);
-- CLI 共用记忆通路下沉 `src/memory`;
 - 相似服务器画像聚类。

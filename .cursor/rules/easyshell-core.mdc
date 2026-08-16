@@ -5,9 +5,9 @@ alwaysApply: true
 
 # EasyShell
 
-- Product name: **EasyShell** (`easyshell`). Legacy type name `SmartShellConfig` is OK; new UI/docs copy should say EasyShell.
-- Shared logic belongs in `src/` (Agent, SSH, LLM, tools, playbooks). Electron and renderer should call into it, not fork it.
-- Electron config/persistence: SQLite + `safeStorage` in `electron/db/`. CLI uses `easyshell.config.yaml` + `EASYSHELL_LLM_*` env vars — do not mix the two paths.
+- Product name: **EasyShell** (`easyshell`). New UI/docs copy should say EasyShell.
+- Shared logic belongs in `src/` (Agent, SSH, LLM, tools). Electron and renderer should call into it, not fork it.
+- Electron config/persistence: SQLite + `safeStorage` in `electron/db/`. Do not add a parallel YAML/CLI config path.
 - New Agent capabilities = new tool in `src/tools/` registered on `toolRegistry`, with JSON Schema params.
 - IPC only through `server` / `terminal` / `agent` / `llm` / `settings` / `safety` channels and preload `window.api`; keep `contextIsolation: true`, `nodeIntegration: false`.
 - Match file language for comments/strings (many files are Chinese). Keep changes focused; avoid drive-by refactors.

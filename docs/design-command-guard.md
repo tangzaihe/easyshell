@@ -1,7 +1,7 @@
 # EasyShell 命令安全策略（黑名单 / 高危确认）设计
 
 > 对应现状：`AgentEngine` 仅在 system prompt 中声明「高风险先确认 / 不执行 rm -rf」等软约束，工具层无硬拦截。  
-> 目标：在 **Agent / Playbook 工具执行路径** 上落地可配置、可审计的硬策略，贴合 EasyShell「LLM 驱动远程运维」场景。
+> 目标：在 **Agent 工具执行路径** 上落地可配置、可审计的硬策略，贴合 EasyShell「LLM 驱动远程运维」场景。
 
 ## 1. 问题与边界
 
@@ -27,13 +27,13 @@ EasyShell 不是「禁一切 shell 的堡垒机」，而是 **运维助手**：
 
 - 常见合法操作：读日志、查进程、改业务配置、重启 nginx/app、包管理、磁盘排查。
 - 真正不可接受：销毁数据盘、整盘格式化、关机/重启整机、改 root 信任链、外泄凭据、不可逆批量删除。
-- 产品形态：桌面端 Agent 对话 + CLI REPL + Playbook；用户对「自己敲终端」与「AI 代操作」的信任预期不同。
+- 产品形态：桌面端 Agent 对话；用户对「自己敲终端」与「AI 代操作」的信任预期不同。
 
 因此策略应是 **两档硬闸门**，而不是单一「黑名单字符串」：
 
 | 档位 | 语义 | 行为 |
 |------|------|------|
-| **deny（黑名单）** | 禁止 AI/Playbook 代执行 | 直接返回失败，不调 SSH |
+| **deny（黑名单）** | 禁止 AI 代执行 | 直接返回失败，不调 SSH |
 | **confirm（高危）** | 允许但必须人确认 | 暂停执行，等用户批准后再跑 |
 | allow（默认） | 普通运维 | 直接执行 |
 
@@ -46,7 +46,7 @@ EasyShell 不是「禁一切 shell 的堡垒机」，而是 **运维助手**：
 ## 2. 设计原则
 
 1. **硬拦截优先于 Prompt**：Prompt 保留引导；真正安全靠执行前 Policy Gate。
-2. **共享核心、双入口一致**：逻辑放 `src/`，CLI 与 Electron 共用；禁止只在 renderer 做校验。
+2. **策略逻辑放 `src/`**：闸门在工具执行前，禁止只在 renderer 做校验。
 3. **工具维度 + 命令维度**：`ssh_exec` 靠命令模式；`service_manage` / `process_manage` / `ssh_write_file` 靠结构化规则。
 4. **默认安全、可配置**：内置默认策略；用户可加规则、可调档位；**不可关闭内置 deny 核心集**（或需显式「高级解锁」且写审计）。
 5. **可审计**：拦截/确认/放行均写入 `tool_call_logs`（或扩展字段），与现有运维记忆衔接。
@@ -54,14 +54,14 @@ EasyShell 不是「禁一切 shell 的堡垒机」，而是 **运维助手**：
 
 ## 3. 拦截点（架构）
 
-在 `toolRegistry.execute` **之前**统一过闸（推荐挂在 Registry 或薄封装 `PolicyAwareRegistry`），保证 Agent / Playbook / 未来调用方都无法绕过。
+在 `toolRegistry.execute` **之前**统一过闸（推荐挂在 Registry 或薄封装 `PolicyAwareRegistry`），保证 Agent 与未来调用方都无法绕过。
 
 ```
-LLM / Playbook
+LLM
       │
       ▼
 ┌─────────────────────┐
-│  CommandPolicyGate  │  ← src/safety/（新建）
+│  CommandPolicyGate  │  ← src/safety/
 │  evaluate(tool,args)│
 └─────────┬───────────┘
           │
@@ -70,7 +70,7 @@ LLM / Playbook
   allow  deny         confirm
     │     │              │
     │     └─ ToolResult  │ Electron: agent:confirm 往返
-    │        success=false│ CLI: readline / --yes
+    │        success=false│
     ▼                    ▼
  toolRegistry.execute ←──┘（批准后）
 ```
@@ -89,11 +89,6 @@ Electron：
 
 - 设置 / 每服务器策略 → SQLite（见 §6）
 - `agent:confirmRequest` / `agent:confirmResponse`（或复用 `agent:event` + invoke）
-
-CLI：
-
-- `easyshell.config.yaml` 增加 `safety:` 段
-- 环境变量 `EASYSHELL_SAFETY_ASSUME_YES=1` 仅用于自动化（仍 **不能** 绕过 deny）
 
 ### 3.2 AgentEngine 改造要点
 
@@ -198,7 +193,6 @@ interface PolicyRule {
 | `process_manage` | kill → confirm；可对 pid=1 升 deny |
 | `ssh_write_file` / `ssh_upload` | `when.pathPrefix` |
 | `ssh_read_file` / `ssh_download` / `sys_info` / 只读诊断 | 默认 allow |
-| Playbook 每步 | 同工具闸门；`requireConfirmation` 与策略 **叠加**（任一侧要求确认则确认） |
 
 ## 6. 配置与持久化
 
@@ -224,19 +218,6 @@ UI（设置弹窗「安全策略」页）：
 - 展示内置规则（只读说明 + 是否启用 confirm 类）
 - 用户可增删自定义 pattern
 - 每服务器可覆盖（例如生产机更严）
-
-### 6.2 CLI（YAML）
-
-```yaml
-safety:
-  assumeYes: false          # 仅跳过 confirm，永不跳过 deny
-  extraRules:
-    - id: user.deny.prod-db
-      level: deny
-      tools: [ssh_exec]
-      pattern: "drop\\s+database"
-      reason: "禁止删除数据库"
-```
 
 ## 7. IPC / UI 行为（桌面端）
 
@@ -284,8 +265,7 @@ safety:
 2. `rm -rf /`、`mkfs`、`reboot` 等 → 稳定 deny，且 Agent 收到可读错误。
 3. `systemctl restart nginx` / `process_manage kill` → confirm，批准后才执行。
 4. `sys_info`、读日志 → 无弹窗直通。
-5. CLI 与 Electron 对同一命令决策一致（同一套 builtin + 合并策略）。
-6. 拦截/确认写入审计日志。
+5. 拦截/确认写入审计日志。
 
 ## 12. 非目标（再次强调）
 

@@ -26,7 +26,7 @@
 
    - 5.1 [类型系统](#51-类型系统-srctypesindexts)
 
-   - 5.2 [配置加载器](#52-配置加载器-srcconfigloaderts)
+
 
    - 5.3 [SSH 连接管理](#53-ssh-连接管理-srcsshmanagerts)
 
@@ -36,9 +36,9 @@
 
    - 5.6 [工具注册表与内置工具](#56-工具注册表与内置工具)
 
-   - 5.7 [Playbook 执行器](#57-playbook-执行器-srcplaybookexecutorts)
 
-   - 5.8 [CLI 入口](#58-cli-入口-srccliindexts)
+
+
 
 6. [Electron 桌面端](#6-electron-桌面端)
 
@@ -90,7 +90,7 @@ SmartShell 是一个 **LLM 驱动的智能服务器运维 Agent**。用户通过
 
 
 
-项目从 CLI 工具起步（v0.1），已演进为 **Electron 桌面应用**（v0.2），采用 VSCode 风格的三栏布局（服务器列表 + SSH 终端 + AI 对话），同时保留了 CLI 交互能力和 Playbook 自动化执行能力。
+项目从早期 CLI 原型演进为 **Electron 桌面应用**（v0.2），采用 VSCode 风格的三栏布局（服务器列表 + SSH 终端 + AI 对话）。产品入口仅为桌面端。
 
 
 
@@ -107,8 +107,6 @@ SmartShell 是一个 **LLM 驱动的智能服务器运维 Agent**。用户通过
 | **SSH 终端** | 内嵌 xterm.js 终端，直接通过 SSH 连接远程服务器进行交互 |
 
 | **远程文件管理** | SFTP 文件浏览、读取、编辑、上传、下载 |
-
-| **Playbook 自动化** | YAML 格式的运维流程编排，支持多步骤、模板变量、错误策略 |
 
 | **服务器长期记忆** | 自动采集系统画像、归档运维日志、支持用户备注，跨会话保持上下文 |
 
@@ -224,9 +222,9 @@ SmartShell 是一个 **LLM 驱动的智能服务器运维 Agent**。用户通过
 
 1. **IPC 通信，非 HTTP/WebSocket** — 主进程直接持有 SSH 连接和 Agent 引擎实例，无网络端口暴露，无序列化开销
 
-2. **核心引擎零改动复用** — `src/` 下的 AgentEngine、SSHManager、ToolRegistry 等模块从 CLI 迁移到 Electron 时改动率低于 5%
+2. **核心引擎由桌面端调用** — `src/` 下的 AgentEngine、SSHManager、ToolRegistry 等模块供 Electron 使用
 
-3. **双入口共存** — CLI (`src/cli/index.ts`) 和 Electron (`electron/main.ts`) 共享同一套核心引擎
+3. **单一入口** — 产品入口为 Electron (`electron/main.ts`)；不再提供 CLI
 
 4. **事件驱动** — AgentEngine 继承 EventEmitter，通过 `webContents.send()` 将流式事件推送到渲染进程
 
@@ -258,7 +256,7 @@ SmartShell 是一个 **LLM 驱动的智能服务器运维 Agent**。用户通过
 
 | openai | ^4.77.0 | LLM SDK（统一适配 OpenAI 兼容 API） |
 
-| yaml | ^2.9.0 | YAML 配置解析 |
+
 
 
 
@@ -324,17 +322,17 @@ smartshell/
 
 ├── tsconfig.electron.json              # Electron TS 配置（CJS, node）
 
-├── smartshell.config.example.yaml      # CLI 配置模板
 
-├── .env.example                        # 环境变量模板
+
+
 
 │
 
-├── src/                                # 核心引擎层（CLI + Electron 共享）
+├── src/                                # 核心引擎层（桌面端使用）
 
 │   ├── types/index.ts                  # 核心类型定义
 
-│   ├── config/loader.ts                # YAML 配置加载 + 环境变量覆盖
+
 
 │   ├── ssh/manager.ts                  # SSH/SFTP 连接管理 + 连接池
 
@@ -350,9 +348,9 @@ smartshell/
 
 │   │   └── diagnostics.ts              # 4 个诊断分析工具
 
-│   ├── playbook/executor.ts            # Playbook 执行器
 
-│   └── cli/index.ts                    # CLI 入口（交互终端 + Playbook）
+
+
 
 │
 
@@ -424,11 +422,11 @@ smartshell/
 
 │
 
-├── playbooks/                          # Playbook 示例
 
-│   ├── server-init.yaml                # 服务器初始化（8 步流程）
 
-│   └── health-check.yaml              # 健康巡检（9 步检查）
+
+
+
 
 │
 
@@ -474,7 +472,7 @@ smartshell/
 
 | `ServerProfile` | 服务器档案（name, ssh, description, tags, enabledTools） |
 
-| `SmartShellConfig` | 全局配置（llm, servers, defaultTools, maxIterations, systemPrompt） |
+
 
 | `AgentMessage` | Agent 消息（role, content, toolCallId, toolCalls） |
 
@@ -482,7 +480,7 @@ smartshell/
 
 | `ToolDefinition` | 工具定义（name, description, parameters: JSON Schema） |
 
-| `ToolContext` | 工具执行上下文（server, sshManager, configPath） |
+| `ToolContext` | 工具执行上下文（server, sshManager） |
 
 | `ToolResult` | 工具执行结果（success, output, error, data） |
 
@@ -490,35 +488,13 @@ smartshell/
 
 | `RegisteredTool` | 已注册工具（definition + executor） |
 
-| `PlaybookStep` | Playbook 步骤（name, tool, args, onError, retries） |
 
-| `Playbook` | Playbook 定义（name, description, target, steps, requireConfirmation） |
+
+
 
 | `SSHManager` | SSH 会话管理器接口（exec, upload, download, readFile, writeFile, exists, disconnect） |
 
 | `AgentResult` | Agent 执行结果（response, messages, toolCallLog, maxIterationsReached） |
-
-
-
-### 5.2 配置加载器 (`src/config/loader.ts`)
-
-
-
-CLI 模式的配置加载，支持多格式、环境变量覆盖：
-
-
-
-- **配置搜索路径**: `smartshell.config.yaml` → `.yaml` → `.yml` → `.json` → `.smartshell.*`
-
-- **环境变量覆盖**: `SMARTSHELL_LLM_API_KEY`、`SMARTSHELL_LLM_BASE_URL`、`SMARTSHELL_LLM_MODEL`、`SMARTSHELL_LLM_PROVIDER`
-
-- **dotenv 集成**: 自动加载 `.env` 文件
-
-- **服务器查找**: `findServer()` 支持按名称精确匹配 + 按标签模糊匹配
-
-
-
-> 注意：Electron 桌面端不使用此模块，改为从 SQLite 数据库读取配置。
 
 
 
@@ -742,7 +718,7 @@ engine.run(userInput, history?, knowledge?)
 
 
 
-除了 EventEmitter，`AgentEngineOptions` 还支持回调函数（`onThinking`、`onToolCall`、`onToolResult`、`onAssistantMessage`），CLI 模式直接使用回调，Electron 模式监听事件。
+除了 EventEmitter，`AgentEngineOptions` 还支持回调函数（`onThinking`、`onToolCall`、`onToolResult`、`onAssistantMessage`），桌面端 IPC 同时使用回调与事件。
 
 
 
@@ -829,108 +805,6 @@ engine.run(userInput, history?, knowledge?)
 | `network_trace` | `target: ports\|connections\|dns\|latency`, `host?`, `port?` | 网络链路分析 |
 
 | `process_manage` | `action: list\|find\|kill\|top`, `name?`, `pid?`, `signal?` | 进程管理 |
-
-
-
-### 5.7 Playbook 执行器 (`src/playbook/executor.ts`)
-
-
-
-YAML 格式的自动化运维脚本执行器，将多个工具调用编排为可重复执行的流程。
-
-
-
-#### 执行流程
-
-
-
-```
-
-executePlaybook(playbook, context, callbacks?)
-
-  │
-
-  ├── 解析 target（支持 string 或 string[]）
-
-  │
-
-  └── 遍历 steps:
-
-        ├── 模板变量替换 {{var}} → 实际值
-
-        ├── onStepStart(step, index)
-
-        ├── toolRegistry.execute(step.tool, args, context)
-
-        ├── onStepComplete(step, index, result)
-
-        │
-
-        ├── 成功 → 继续下一步
-
-        └── 失败:
-
-              ├── onError=abort   → 中止，返回 abortReason
-
-              ├── onError=continue → 继续下一步
-
-              └── onError=retry   → 重试（retries 次）
-
-```
-
-
-
-#### Playbook 字段
-
-
-
-| 字段 | 说明 |
-
-|------|------|
-
-| `name` | Playbook 名称 |
-
-| `description` | 描述 |
-
-| `target` | 目标服务器名称或标签（支持数组） |
-
-| `steps[].tool` | 调用的工具名称 |
-
-| `steps[].args` | 工具参数，支持 `{{var}}` 模板变量 |
-
-| `steps[].onError` | 失败策略: `abort` / `continue` / `retry` |
-
-| `steps[].retries` | 重试次数（`onError=retry` 时生效） |
-
-| `requireConfirmation` | 执行前需要确认 |
-
-
-
-### 5.8 CLI 入口 (`src/cli/index.ts`)
-
-
-
-基于 `commander` 的 CLI 入口，提供三个命令：
-
-
-
-| 命令 | 说明 | 示例 |
-
-|------|------|------|
-
-| (默认) | 交互式终端 | `smartshell --server web-prod-01` |
-
-| `playbook <path>` | 执行 Playbook | `smartshell playbook playbooks/server-init.yaml` |
-
-| `servers` | 列出已配置服务器 | `smartshell servers` |
-
-
-
-交互式终端使用 `readline` 创建 REPL，通过回调函数实时输出 Agent 的思考过程、工具调用和结果，使用 `chalk` 着色。
-
-
-
----
 
 
 

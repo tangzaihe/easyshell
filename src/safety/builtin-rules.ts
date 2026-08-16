@@ -3,7 +3,7 @@
  */
 import { PolicyRule } from './types';
 
-/** Agent / Playbook 不可代执行的危险操作 */
+/** Agent 不可代执行的危险操作 */
 export const BUILTIN_DENY_RULES: PolicyRule[] = [
   {
     id: 'deny.disk.destroy.mkfs',

@@ -35,7 +35,7 @@
 
 ## 复用清单
 
-- `src/` 核心引擎(AgentEngine / SSHManager / ToolRegistry / Playbook)几乎零改动;
+- `src/` 核心引擎(AgentEngine / SSHManager / ToolRegistry)几乎零改动;
 - 渲染层 `renderer/` 三栏布局、组件可整体复用,仅把 `window.api` 从 IPC 换成 HTTP/WS 客户端;
 - `electron/context/compressor.ts` 压缩逻辑可直接迁移为服务端中间件。
 

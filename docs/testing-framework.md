@@ -28,8 +28,6 @@ tests/
     db-knowledge.test.ts
     agent-engine.test.ts
     tools-registry.test.ts
-    playbook.test.ts
-    config-loader.test.ts
 ```
 
 ## 已覆盖核心场景
@@ -42,8 +40,6 @@ tests/
 | Knowledge 注入顺序与限流 | 临时 SQLite |
 | Agent 编排（工具轮 + abort + knowledge 注入） | StubLLM |
 | 工具注册与 ssh_exec | mock SSH |
-| Playbook 顺序/模板/abort/continue | 假工具 |
-| CLI 配置与环境变量覆盖 | 临时 YAML |
 
 ## 可测性约定（后续改动请遵守）
 
@@ -55,7 +51,7 @@ tests/
 
 ## 与人工/实验室测试边界
 
-- **不在本框架默认范围**：真 PTY 手感、破坏性 playbook、模型「好不好」、跨 OS keychain 体验。
+- **不在本框架默认范围**：真 PTY 手感、破坏性远程命令、模型「好不好」、跨 OS keychain 体验。
 - **实验室**：`test:e2e` + 固定主机；需隔离 `userData`（后续可增强 fixture）。
 
 ## ABI 说明

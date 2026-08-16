@@ -1,18 +1,17 @@
 # EasyShell — Agent Guide
 
-LLM-driven server ops agent: **CLI + Electron desktop**. Product name is **EasyShell** (`easyshell`); some types/docs still say SmartShell — prefer EasyShell in new code/UI copy.
+LLM-driven server ops agent: **Electron desktop**. Product name is **EasyShell** (`easyshell`); some types/docs still say SmartShell — prefer EasyShell in new code/UI copy.
 
 ## Architecture
 
 | Layer | Path | Role |
 |-------|------|------|
-| Core engine | `src/` | Shared by CLI + Electron: Agent, SSH, LLM, tools, playbooks |
+| Core engine | `src/` | Agent, SSH, LLM, tools — used by Electron |
 | Electron main | `electron/` | Window, SQLite + safeStorage, IPC, context compressor |
 | Renderer | `renderer/` | React 18 + Ant Design 5 + xterm.js + zustand |
-| Playbooks | `playbooks/` | YAML multi-step ops flows |
 | Design docs | `docs/` | Architecture & feature designs |
 
-**Dual entry:** CLI (`src/cli/index.ts`) and Electron (`electron/main.ts`) share `src/`. Electron does **not** use YAML config — it reads SQLite under `app.getPath('userData')`.
+Desktop config lives in SQLite under `app.getPath('userData')` (not YAML).
 
 **IPC groups:** `server:*` · `terminal:*` · `agent:*` · `llm:*` · `settings:*` / `safety:*` (via `electron/preload.ts` → `window.api`).
 
@@ -21,15 +20,12 @@ LLM-driven server ops agent: **CLI + Electron desktop**. Product name is **EasyS
 ```bash
 npm install && npm install --prefix renderer   # deps (+ electron-rebuild for better-sqlite3)
 npm run dev                                    # Vite :5173 + Electron
-npm run cli -- --server <name>                 # CLI REPL (needs easyshell.config.yaml)
 npm run test:unit                             # core tests (mock SSH / stub LLM / temp SQLite)
 npm run test:e2e                              # Playwright Electron smoke (lab)
 npm run dist                                   # package with electron-builder
 ```
 
 See `docs/testing-framework.md` and `.cursor/skills/easyshell-testing`.
-
-CLI config: copy `easyshell.config.example.yaml` → `easyshell.config.yaml`. Env overrides: `EASYSHELL_LLM_API_KEY` / `_BASE_URL` / `_MODEL` / `_PROVIDER`.
 
 ## Conventions
 
@@ -43,7 +39,7 @@ CLI config: copy `easyshell.config.example.yaml` → `easyshell.config.yaml`. En
 
 ## Key types
 
-Defined in `src/types/index.ts`: `LLMConfig`, `SSHConfig`, `ServerProfile`, `SmartShellConfig` (CLI global), `AgentMessage`, tool/playbook types, `SSHManager`.
+Defined in `src/types/index.ts`: `LLMConfig`, `SSHConfig`, `ServerProfile`, `AgentMessage`, tool types, `SSHManager`.
 
 ## Docs map
 
@@ -57,6 +53,7 @@ Defined in `src/types/index.ts`: `LLMConfig`, `SSHConfig`, `ServerProfile`, `Sma
 | `docs/design-command-guard.md` | Command deny/confirm policy |
 | `docs/design-system-settings.md` | Desktop system settings (servers / models / appearance / rules) |
 | `docs/design-web-ui.md` | Future web UI (not current) |
+| `docs/product-mvp-analysis.md` | Product analysis / MVP completeness |
 
 ## Out of scope / caution
 

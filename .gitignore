@@ -12,8 +12,6 @@ out/
 # env & secrets
 .env
 .env.*
-!.env.example
-easyshell.config.yaml
 
 # local SQLite / runtime data
 *.db

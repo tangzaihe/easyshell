@@ -1,7 +1,7 @@
 /**
  * Agent 核心引擎
  * 继承 EventEmitter,实现「思考 → 工具调用 → 结果分析 → 继续推理」的多轮循环
- * 同时支持回调函数(CLI 模式)与事件监听(Electron 模式)
+ * 通过回调与 EventEmitter 向桌面端推送思考 / 工具 / 确认事件
  */
 import { EventEmitter } from 'events';
 import { LLMProvider } from '../llm/provider';
@@ -26,12 +26,29 @@ const DEFAULT_SYSTEM_PROMPT = `你是一个专业的服务器运维智能助手(
 
 操作原则:
 - 问法类回复:把命令放在 Markdown 的 bash 代码围栏中,方便用户在终端一键执行;不要先替用户跑一遍再把同一条命令再贴出来;
-- 代办类操作前,先了解必要的服务器状态;高风险操作(重启服务、删除文件、修改配置等)先说明意图并等待确认;
-- 工具执行失败时分析原因并尝试替代方案,不要盲目重试;
+- 代办时只采集回答问题所必需的最少信息,不要为了「全面」并行调用 sys_info/mem_check/process_manage/network_trace;
+- 高风险操作(重启服务、删除文件、修改配置等)先说明意图;系统会按策略暂停确认;
+- 工具执行失败时分析原因并尝试替代方案,不要盲目重试,也不要用另一个工具把同一命令再跑一遍「确认」;
 - 已经用工具执行过的命令,不要再当作「你可以执行」的脚本重复输出,除非用户明确还要一份手跑命令。
+
+工具选择(必须遵守,避免选错和滥调):
+- 一次只调用完成当前问题所必需的工具;能回答就停止,不要追加总览;
+- sys_info:只查宿主机一项概况,category 对准用户所问(磁盘=disk,发行版=os),禁止动辄 all;
+- mem_check:仅内存/OOM/JVM/swap 专项,不要与 sys_info 同时扫;
+- service_manage:仅 systemd 单元;查是否在跑用 status,不要用 restart 探测;
+- log_analyze:文件日志 source=file+log_path;服务 journal 用 source=journal+unit,不要猜 /var/log/messages;
+- docker_manage:所有 docker/compose 操作走这里,不要 ssh_exec 拼 docker;
+- process_manage:宿主机进程;容器不用它;
+- ssh_read_file/ssh_write_file:单个配置文件;日志不要 read 全文;
+- ssh_upload:把用户已附加的本机文件传到远程。桌面端必须用 attachment_id,禁止编造 local_path;用户未附加文件时不要调用,请提示点击回形针。remote_path 填用户指定的远程目录(或完整文件路径)。不要读取附件内容;
+- ssh_download:把远程文件拉到本机下载目录。不要用它阅读内容(阅读用 ssh_read_file / log_analyze);桌面端省略 local_path。结果只报告远程路径和大小,不要输出文件正文;
+- network_trace:端口/连接/DNS/ping;网卡 IP 用 sys_info network;
+- ssh_exec:仅当上述工具无法表达时使用,且一次一条命令;
 
 安全原则:
 - 系统已启用命令黑名单硬拦截与高危确认:命中黑名单的操作会被直接拒绝,不会在远程执行;命中高危规则的操作会暂停,等待用户批准后才执行;
+- 需要 sudo / 提权的命令:直接调用 ssh_exec(可带 sudo)。应用会暂停并请用户在中间终端输入密码,不要改用 sudo -n 反复探测,也不要寻找 hermes 等旁路;
+- 用户跳过或拒绝 sudo 授权后,向用户说明原因并给出可手动执行的命令,不要继续盲试提权;
 - 不执行可能导致数据丢失的操作(如未经确认的 rm -rf);
 - 不修改操作系统关键文件;
 - 不执行任何恶意操作;
@@ -129,14 +146,19 @@ export class AgentEngine extends EventEmitter {
           }
 
           this.emit('tool_call', toolName, args);
-          this.options.onToolCall?.(toolName, args);
+          this.options.onToolCall?.(toolName, args, {
+            toolCallId: call.id,
+            batch: response.toolCalls,
+          });
 
           const start = Date.now();
           const result = await toolRegistry.execute(toolName, args, this.buildExecuteContext());
           const durationMs = Date.now() - start;
 
           this.emit('tool_result', toolName, result, args, durationMs);
-          this.options.onToolResult?.(toolName, result, args, durationMs);
+          this.options.onToolResult?.(toolName, result, args, durationMs, {
+            toolCallId: call.id,
+          });
 
           toolCallLog.push({
             tool: toolName,
@@ -189,15 +211,25 @@ export class AgentEngine extends EventEmitter {
 
   private buildExecuteContext(): ToolContext {
     const onConfirmRequired = this.options.onConfirmRequired ?? this.toolContext.onConfirmRequired;
-    if (!onConfirmRequired) {
+    const onPrivilegeHandoff =
+      this.options.onPrivilegeHandoff ?? this.toolContext.onPrivilegeHandoff;
+    if (!onConfirmRequired && !onPrivilegeHandoff) {
       return this.toolContext;
     }
     return {
       ...this.toolContext,
-      onConfirmRequired: async (req) => {
-        this.emit('confirm_required', req);
-        return onConfirmRequired(req);
-      },
+      onConfirmRequired: onConfirmRequired
+        ? async (req) => {
+            this.emit('confirm_required', req);
+            return onConfirmRequired(req);
+          }
+        : undefined,
+      onPrivilegeHandoff: onPrivilegeHandoff
+        ? async (req) => {
+            this.emit('privilege_required', req);
+            return onPrivilegeHandoff(req);
+          }
+        : undefined,
     };
   }
 

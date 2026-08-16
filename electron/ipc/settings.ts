@@ -1,7 +1,8 @@
 /**
- * 系统设置 IPC —— 外观 + 命令安全策略
+ * 系统设置 IPC —— 外观 + 文件传输 + 命令安全策略
  */
-import { BrowserWindow, IpcMain, nativeTheme } from 'electron';
+import { app, BrowserWindow, dialog, IpcMain, nativeTheme, OpenDialogOptions } from 'electron';
+import * as path from 'path';
 import { DatabaseManager } from '../db/manager';
 import {
   applySafetyPolicyState,
@@ -9,7 +10,16 @@ import {
   validateSafetyPolicyState,
   SafetyPolicyState,
 } from '../../src/safety';
-import { AppearanceSettings, ThemePreference } from '../../src/types';
+import {
+  AppSettings,
+  AppearanceSettings,
+  DEFAULT_TRANSFER_FOLDER,
+  EditorSettings,
+  ThemePreference,
+  TransferSettings,
+  TransferSettingsStored,
+} from '../../src/types';
+import { parseAllowedExtensions } from '../../src/transfer/extensions';
 
 function applyNativeTheme(theme: ThemePreference): void {
   nativeTheme.themeSource = theme;
@@ -17,6 +27,30 @@ function applyNativeTheme(theme: ThemePreference): void {
 
 function windowBackground(): string {
   return nativeTheme.shouldUseDarkColors ? '#1e1e1e' : '#f3f3f3';
+}
+
+export function defaultDownloadRoot(): string {
+  return path.join(app.getPath('downloads'), DEFAULT_TRANSFER_FOLDER);
+}
+
+export function resolveTransferSettings(stored: TransferSettingsStored): TransferSettings {
+  const custom = stored.downloadRoot.trim();
+  return {
+    downloadRoot: custom || defaultDownloadRoot(),
+    downloadRootIsDefault: !custom,
+    maxFileSizeMB: stored.maxFileSizeMB,
+    allowedExtensions: stored.allowedExtensions.map((x) =>
+      String(x).replace(/^\.+/, '').toLowerCase(),
+    ).filter(Boolean),
+  };
+}
+
+function readAppSettings(db: DatabaseManager): AppSettings {
+  return {
+    appearance: db.getAppearance(),
+    transfer: resolveTransferSettings(db.getTransferStored()),
+    editor: db.getEditor(),
+  };
 }
 
 export function loadPersistedRuntimeState(db: DatabaseManager): void {
@@ -42,13 +76,58 @@ export function registerSettingsIpc(
 
   nativeTheme.on('updated', broadcastNativeTheme);
 
-  ipc.handle('settings:get', () => db.getAppearance());
+  ipc.handle('settings:get', () => readAppSettings(db));
 
-  ipc.handle('settings:set', (_e, patch: Partial<AppearanceSettings>) => {
-    const next = db.setAppearance(patch);
-    applyNativeTheme(next.theme);
-    broadcastNativeTheme();
-    return next;
+  ipc.handle(
+    'settings:set',
+    (
+      _e,
+      patch: {
+        appearance?: Partial<AppearanceSettings>;
+        transfer?: Partial<{
+          downloadRoot: string;
+          maxFileSizeMB: number;
+          allowedExtensions: string[];
+        }>;
+        editor?: Partial<EditorSettings>;
+      },
+    ) => {
+      if (patch.appearance) {
+        const next = db.setAppearance(patch.appearance);
+        applyNativeTheme(next.theme);
+        broadcastNativeTheme();
+      }
+      if (patch.transfer) {
+        const nextPatch: Partial<TransferSettingsStored> = {};
+        if (patch.transfer.downloadRoot !== undefined) {
+          nextPatch.downloadRoot = patch.transfer.downloadRoot.trim();
+        }
+        if (patch.transfer.maxFileSizeMB != null) {
+          nextPatch.maxFileSizeMB = patch.transfer.maxFileSizeMB;
+        }
+        if (patch.transfer.allowedExtensions) {
+          nextPatch.allowedExtensions = parseAllowedExtensions(patch.transfer.allowedExtensions);
+        }
+        db.setTransferStored(nextPatch);
+      }
+      if (patch.editor) {
+        db.setEditor(patch.editor);
+      }
+      return readAppSettings(db);
+    },
+  );
+
+  ipc.handle('settings:pickDirectory', async () => {
+    const win = getWindow();
+    const options: OpenDialogOptions = {
+      properties: ['openDirectory', 'createDirectory'],
+      title: '选择下载目录',
+    };
+    const result = win
+      ? await dialog.showOpenDialog(win, options)
+      : await dialog.showOpenDialog(options);
+    if (result.canceled || !result.filePaths[0]) return { canceled: true as const };
+    return { canceled: false as const, path: result.filePaths[0] };
   });
 
   ipc.handle('settings:nativeTheme', () => ({

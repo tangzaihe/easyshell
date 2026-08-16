@@ -14,6 +14,7 @@ import {
 import { toolRegistry } from '../../src/tools/registry';
 import { registerSSHTools } from '../../src/tools/ssh-tools';
 import { registerDiagnosticsTools } from '../../src/tools/diagnostics';
+import { registerDockerTools } from '../../src/tools/docker';
 import { MockSSHManager } from '../helpers/mock-ssh';
 
 describe('safety matcher', () => {
@@ -88,16 +89,47 @@ describe('evaluatePolicy deny', () => {
     ).toBe('deny.ssh.sshd_config');
   });
 
+  it('上传到 /etc 业务配置需 confirm；本机路径不参与远程策略', () => {
+    expect(
+      evaluatePolicy('ssh_upload', { attachment_id: 'att_1', remote_path: '/etc/nginx/nginx.conf' })
+        .level,
+    ).toBe('confirm');
+    expect(
+      evaluatePolicy('ssh_upload', { attachment_id: 'att_1', remote_path: '/etc/nginx/nginx.conf' })
+        .ruleId,
+    ).toBe('confirm.write.sensitive');
+    expect(
+      evaluatePolicy('ssh_write_file', { path: '/home/ubuntu/.ssh/config', content: 'x' }).level,
+    ).toBe('confirm');
+    expect(
+      evaluatePolicy('ssh_upload', {
+        local_path: '/etc/passwd',
+        remote_path: '/tmp/backup',
+      }).level,
+    ).toBe('allow');
+  });
+
   it('拦截 kill PID 1', () => {
     const d = evaluatePolicy('process_manage', { action: 'kill', pid: 1 });
     expect(d.level).toBe('deny');
     expect(d.ruleId).toBe('deny.process.kill.init');
   });
 
-  it('允许 kill 普通进程与 service status', () => {
-    expect(evaluatePolicy('process_manage', { action: 'kill', pid: 1234 }).level).toBe('allow');
+  it('允许普通进程查找与 service status；kill / 停服务需 confirm', () => {
+    expect(evaluatePolicy('process_manage', { action: 'find', name: 'nginx' }).level).toBe('allow');
+    expect(evaluatePolicy('process_manage', { action: 'kill', pid: 1234 }).level).toBe('confirm');
+    expect(evaluatePolicy('process_manage', { action: 'kill', pid: 1234 }).ruleId).toBe(
+      'confirm.process.kill',
+    );
     expect(evaluatePolicy('service_manage', { service: 'nginx', action: 'status' }).level).toBe(
       'allow',
+    );
+    expect(evaluatePolicy('service_manage', { service: 'nginx', action: 'restart' }).level).toBe(
+      'confirm',
+    );
+    expect(evaluatePolicy('docker_manage', { action: 'ps' }).level).toBe('allow');
+    expect(evaluatePolicy('docker_manage', { action: 'restart', name: 'web' }).level).toBe(
+      'confirm',
     );
   });
 
@@ -168,6 +200,34 @@ describe('toolRegistry deny 硬拦截', () => {
     );
     expect(r.success).toBe(false);
     expect(r.error).toMatch(/deny\.process\.kill\.init/);
+    expect(ssh.execCalls).toHaveLength(0);
+  });
+
+  it('service_manage restart 未确认不执行', async () => {
+    toolRegistry.reset();
+    registerSSHTools();
+    const ssh = new MockSSHManager({ defaultStdout: 'should-not-run' });
+    const r = await toolRegistry.execute(
+      'service_manage',
+      { service: 'nginx', action: 'restart' },
+      { sshManager: ssh },
+    );
+    expect(r.success).toBe(false);
+    expect(r.data).toMatchObject({ level: 'confirm', confirm: 'denied' });
+    expect(ssh.execCalls).toHaveLength(0);
+  });
+
+  it('docker_manage restart 未确认不执行', async () => {
+    toolRegistry.reset();
+    registerDockerTools();
+    const ssh = new MockSSHManager({ defaultStdout: 'should-not-run' });
+    const r = await toolRegistry.execute(
+      'docker_manage',
+      { action: 'restart', name: 'web' },
+      { sshManager: ssh },
+    );
+    expect(r.success).toBe(false);
+    expect(r.data).toMatchObject({ level: 'confirm', ruleId: 'confirm.docker.mutate' });
     expect(ssh.execCalls).toHaveLength(0);
   });
 });

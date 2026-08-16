@@ -36,9 +36,9 @@ test.describe('EasyShell smoke', () => {
     const serverItem = window.locator('.server-item').filter({ hasText: TARGET_HOST }).first();
     await serverItem.click();
 
+    await window.getByRole('button', { name: '文件' }).click();
     await expect(window.locator('.file-tree-wrap')).toBeVisible({ timeout: 20_000 });
-    // Ant Design Tree 首个 treenode 可能是 aria-hidden 测量节点，用 treeitem
-    await expect(window.getByRole('treeitem').first()).toBeVisible({ timeout: 30_000 });
+    await expect(window.locator('.file-path-input')).toBeVisible({ timeout: 30_000 });
 
     const fileName = await ensureAndOpenSmokeTextFile(window);
     const tab = window.locator('.term-tab').filter({ hasText: fileName });
@@ -54,9 +54,13 @@ test.describe('EasyShell smoke', () => {
   test('3. 配置 deepseek-v4-flash 模型', async ({ window }) => {
     test.skip(!LLM_API_KEY, '请设置环境变量 EASYSHELL_E2E_LLM_API_KEY');
 
-    // 打开系统设置 → 模型列表：状态栏
-    const statusLlm = window.locator('.status-bar .status-item').filter({ hasText: /未配置 LLM|·/ });
-    await statusLlm.first().click();
+    // 打开系统设置 → 模型列表：右栏标题（无模型直接进设置；已有模型则点「管理模型」）
+    const modelTitle = window.locator('.agent-model-title');
+    await modelTitle.click();
+    const manage = window.getByRole('menuitem', { name: /管理模型/ });
+    if (await manage.count()) {
+      await manage.click();
+    }
 
     const dialog = window.getByRole('dialog').filter({ hasText: '系统设置' });
     await expect(dialog).toBeVisible();
@@ -148,7 +152,7 @@ async function sendAgentQuestion(window: Page, question: string): Promise<void> 
 }
 
 /**
- * 写入 /var/tmp/easyshell-smoke.txt（该机可写），展开 var → tmp 后点击打开。
+ * 写入 /var/tmp/easyshell-smoke.txt（该机可写），经路径栏进入后点击打开。
  */
 async function ensureAndOpenSmokeTextFile(window: Page): Promise<string> {
   type Api = {
@@ -181,27 +185,11 @@ async function ensureAndOpenSmokeTextFile(window: Page): Promise<string> {
     { host: TARGET_HOST, smokePath: SMOKE_PATH, smokeContent: SMOKE_CONTENT, smokeName: SMOKE_NAME },
   );
 
-  await window.locator('.file-tree-wrap').getByRole('button').click();
+  const pathInput = window.locator('.file-path-input');
+  await expect(pathInput).toBeVisible({ timeout: 20_000 });
+  await pathInput.fill('/var/tmp');
+  await pathInput.press('Enter');
   await expect(window.getByRole('treeitem').first()).toBeVisible({ timeout: 20_000 });
-
-  // 展开 /var
-  const varNode = window
-    .locator('.ant-tree-treenode')
-    .filter({ has: window.locator('.ant-tree-title', { hasText: /^var$/ }) })
-    .first();
-  await varNode.locator('.ant-tree-switcher').click({ force: true });
-  // /var/tmp 出现在 var 子节点中（同名根 /tmp 也存在，用出现在 var 之后的 title）
-  await expect(
-    window.locator('.ant-tree-title').filter({ hasText: /^tmp$/ }).nth(1),
-  ).toBeVisible({ timeout: 20_000 });
-
-  // 展开 /var/tmp：取第 2 个 tmp（index 1）
-  const varTmpSwitcher = window
-    .locator('.ant-tree-treenode')
-    .filter({ has: window.locator('.ant-tree-title', { hasText: /^tmp$/ }) })
-    .nth(1)
-    .locator('.ant-tree-switcher');
-  await varTmpSwitcher.click({ force: true });
 
   const fileTitle = window.locator('.ant-tree-title').filter({ hasText: SMOKE_NAME });
   await expect(fileTitle.first()).toBeVisible({ timeout: 20_000 });

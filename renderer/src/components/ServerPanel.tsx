@@ -1,53 +1,26 @@
 /**
- * 左栏:服务器列表 + SFTP 文件树
+ * 左栏:活动栏切换「服务器」/「文件」；文件为辅助视图，不与列表叠放
  */
-import { useCallback, useEffect, useState } from 'react';
-import { App as AntApp, Button, Dropdown, Empty, Spin, Tooltip, Tree } from 'antd';
+import { useEffect, useState } from 'react';
+import { App as AntApp, Button, Dropdown, Empty, Tooltip } from 'antd';
 import type { MenuProps } from 'antd';
-import type { DataNode } from 'antd/es/tree';
 import {
   ApiOutlined,
+  CloudServerOutlined,
   DeleteOutlined,
-  DownOutlined,
   EditOutlined,
-  FileOutlined,
+  FileTextOutlined,
   FolderOutlined,
-  FolderOpenOutlined,
   MoreOutlined,
   PlusOutlined,
   ReloadOutlined,
   SettingOutlined,
-  FileTextOutlined,
 } from '@ant-design/icons';
-import { ConnectionStatus, useServerStore, useUIStore, useEditorStore } from '../stores';
-import { FileEntry, ServerRecord } from '../types';
+import { ConnectionStatus, useServerStore, useUIStore } from '../stores';
+import { ServerRecord } from '../types';
 import ServerFormModal from './ServerFormModal';
 import NotesModal from './NotesModal';
-
-interface FileNode extends DataNode {
-  fullPath: string;
-  entry?: FileEntry;
-}
-
-function joinPath(parent: string, name: string): string {
-  if (parent === '/' || parent === '') return `/${name}`;
-  return `${parent}/${name}`;
-}
-
-/** 不可变更新树节点 children，避免 Ant Design Tree 与浅拷贝不同步 */
-function updateTreeChildren(
-  nodes: FileNode[],
-  key: string,
-  children: FileNode[],
-): FileNode[] {
-  return nodes.map((node) => {
-    if (node.key === key) return { ...node, children };
-    if (node.children?.length) {
-      return { ...node, children: updateTreeChildren(node.children as FileNode[], key, children) };
-    }
-    return node;
-  });
-}
+import FileTreePanel from './FileTreePanel';
 
 const CONN_TITLE: Record<ConnectionStatus, string> = {
   idle: '未连接',
@@ -55,6 +28,8 @@ const CONN_TITLE: Record<ConnectionStatus, string> = {
   connected: '已连接',
   error: '连接失败',
 };
+
+type LeftMode = 'servers' | 'files';
 
 export default function ServerPanel() {
   const { message, modal } = AntApp.useApp();
@@ -66,11 +41,8 @@ export default function ServerPanel() {
   const setSettingsOpen = useUIStore((s) => s.setSettingsOpen);
   const addServerOpen = useUIStore((s) => s.addServerOpen);
   const setAddServerOpen = useUIStore((s) => s.setAddServerOpen);
-  const openFile = useEditorStore((s) => s.openFile);
 
-  const [treeData, setTreeData] = useState<FileNode[]>([]);
-  const [loadingTree, setLoadingTree] = useState(false);
-  const [treeOpen, setTreeOpen] = useState(true);
+  const [mode, setMode] = useState<LeftMode>('servers');
   const [formOpen, setFormOpen] = useState(false);
   const [editingServer, setEditingServer] = useState<ServerRecord | undefined>();
   const [notesOpen, setNotesOpen] = useState(false);
@@ -85,70 +57,9 @@ export default function ServerPanel() {
     }
   }, [addServerOpen]);
 
-  const reloadTree = useCallback(async () => {
-    if (!selected) {
-      setTreeData([]);
-      return;
-    }
-    setLoadingTree(true);
-    try {
-      const entries = await window.api.server.listDir(selected.name, '/');
-      const nodes: FileNode[] = entries.map((e) => ({
-        key: joinPath('/', e.name),
-        title: e.name,
-        fullPath: joinPath('/', e.name),
-        entry: e,
-        isLeaf: e.type !== 'directory',
-      }));
-      setTreeData(nodes);
-    } catch (err) {
-      setTreeData([]);
-      message.error(`加载目录失败: ${err instanceof Error ? err.message : String(err)}`);
-    } finally {
-      setLoadingTree(false);
-    }
-  }, [selected, message]);
-
   useEffect(() => {
-    reloadTree();
-  }, [selected?.id]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const onLoadData = useCallback(
-    async (treeNode: FileNode) => {
-      if (treeNode.isLeaf) return;
-      // 注意: [] 在 JS 中为 truthy，不能写成 if (treeNode.children)
-      if (treeNode.children && treeNode.children.length > 0) return;
-      if (!selected) return;
-      // Ant Design 有时不保留自定义字段，key 即 fullPath
-      const remotePath = treeNode.fullPath || String(treeNode.key);
-      try {
-        const entries = await window.api.server.listDir(selected.name, remotePath);
-        const children: FileNode[] = entries.map((e) => ({
-          key: joinPath(remotePath, e.name),
-          title: e.name,
-          fullPath: joinPath(remotePath, e.name),
-          entry: e,
-          isLeaf: e.type !== 'directory',
-        }));
-        setTreeData((prev) => updateTreeChildren(prev, String(treeNode.key), children));
-      } catch (err) {
-        message.error(`加载目录失败: ${err instanceof Error ? err.message : String(err)}`);
-        throw err;
-      }
-    },
-    [selected, message],
-  );
-
-  const handleFileClick = async (node: FileNode) => {
-    if (node.entry?.type !== 'directory') {
-      if (!selected) return;
-      try {
-        await openFile(selected, node.fullPath);
-      } catch (err) {
-        message.error(`打开文件失败: ${err instanceof Error ? err.message : String(err)}`);
-      }
-    }
-  };
+    if (!selected && mode === 'files') setMode('servers');
+  }, [selected, mode]);
 
   const handleTest = async (server: ServerRecord) => {
     const res = await window.api.server.test(server.name);
@@ -210,134 +121,127 @@ export default function ServerPanel() {
 
   return (
     <>
-      <div className="panel-header">
-        <span>服务器</span>
-        <span style={{ display: 'flex', gap: 2 }}>
-          <Tooltip title="刷新列表">
-            <Button
-              type="text"
-              size="small"
-              icon={<ReloadOutlined />}
-              onClick={() => fetchServers()}
-            />
-          </Tooltip>
-          <Tooltip title="系统设置">
-            <Button
-              type="text"
-              size="small"
-              icon={<SettingOutlined />}
-              onClick={() => setSettingsOpen(true)}
-            />
-          </Tooltip>
-          <Tooltip title="添加服务器">
-            <Button type="text" size="small" icon={<PlusOutlined />} onClick={openCreateForm} />
-          </Tooltip>
-        </span>
-      </div>
-
-      <div className="panel-body">
-        <div className="server-list">
-          {servers.length === 0 ? (
-            <Empty
-              description="暂无服务器"
-              style={{ padding: '20px 0' }}
-              image={Empty.PRESENTED_IMAGE_SIMPLE}
+      <div className="left-rail">
+        <nav className="activity-bar" aria-label="左栏视图">
+          <Tooltip title="服务器" placement="right">
+            <button
+              type="button"
+              className={`activity-btn${mode === 'servers' ? ' active' : ''}`}
+              aria-label="服务器"
+              aria-pressed={mode === 'servers'}
+              onClick={() => setMode('servers')}
             >
-              <Button size="small" icon={<PlusOutlined />} onClick={openCreateForm}>
-                添加服务器
-              </Button>
-            </Empty>
-          ) : (
-            servers.map((server) => {
-              const conn = connections[server.id];
-              const status: ConnectionStatus = conn?.status ?? 'idle';
-              const menu = serverMenu(server);
-              return (
-                <Dropdown key={server.id} menu={menu} trigger={['contextMenu']}>
-                  <div
-                    className={`server-item${server.id === selectedId ? ' active' : ''}`}
-                    onClick={() => selectServer(server.id)}
-                  >
-                    <span
-                      className={`conn-dot ${status}`}
-                      title={status === 'error' ? conn?.error || CONN_TITLE.error : CONN_TITLE[status]}
-                    />
-                    <span className="server-name">{server.name}</span>
-                    <span className="server-host">
-                      {server.host}:{server.port}
-                    </span>
-                    <Dropdown menu={menu} trigger={['click']}>
-                      <Button
-                        type="text"
-                        size="small"
-                        className="server-more"
-                        icon={<MoreOutlined />}
-                        title="更多操作"
-                        onClick={(e) => e.stopPropagation()}
-                      />
-                    </Dropdown>
-                  </div>
-                </Dropdown>
-              );
-            })
-          )}
-        </div>
+              <CloudServerOutlined />
+            </button>
+          </Tooltip>
+          <Tooltip title={selected ? '文件' : '请先选择服务器'} placement="right">
+            <span className="activity-btn-wrap">
+              <button
+                type="button"
+                className={`activity-btn${mode === 'files' ? ' active' : ''}`}
+                aria-label="文件"
+                aria-pressed={mode === 'files'}
+                disabled={!selected}
+                onClick={() => selected && setMode('files')}
+              >
+                <FolderOutlined />
+              </button>
+            </span>
+          </Tooltip>
+        </nav>
 
-        {selected && (
-          <div className={`file-tree-wrap${treeOpen ? '' : ' collapsed'}`}>
-            <div
-              className="file-tree-header"
-              onClick={() => setTreeOpen((open) => !open)}
-              title={treeOpen ? '折叠文件树' : '展开文件树'}
-            >
-              <span>
-                <DownOutlined style={{ fontSize: 10, marginRight: 6 }} rotate={treeOpen ? 0 : -90} />
-                <FolderOpenOutlined /> 文件树
-              </span>
-              <Button
-                type="text"
-                size="small"
-                icon={<ReloadOutlined />}
-                title="刷新文件树"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  void reloadTree();
-                }}
-              />
-            </div>
-            {treeOpen &&
-              (loadingTree ? (
-                <div style={{ textAlign: 'center', padding: 20 }}>
-                  <Spin size="small" />
-                </div>
-              ) : (
-                <Tree
-                  showIcon
-                  treeData={treeData}
-                  loadData={onLoadData as never}
-                  onSelect={(keys, info) => handleFileClick(info.node as unknown as FileNode)}
-                  icon={(props) =>
-                    props.isLeaf ? (
-                      <FileOutlined />
-                    ) : props.expanded ? (
-                      <FolderOpenOutlined />
-                    ) : (
-                      <FolderOutlined />
-                    )
-                  }
-                  defaultExpandAll={false}
-                  blockNode
+        <div className="left-rail-main">
+          <div className="panel-header">
+            <span>
+              {mode === 'servers' ? '服务器' : `文件 · ${selected?.name ?? ''}`}
+            </span>
+            <span style={{ display: 'flex', gap: 2 }}>
+              {mode === 'servers' && (
+                <Tooltip title="刷新列表">
+                  <Button
+                    type="text"
+                    size="small"
+                    icon={<ReloadOutlined />}
+                    onClick={() => fetchServers()}
+                  />
+                </Tooltip>
+              )}
+              <Tooltip title="系统设置">
+                <Button
+                  type="text"
+                  size="small"
+                  icon={<SettingOutlined />}
+                  onClick={() => setSettingsOpen(true)}
                 />
-              ))}
+              </Tooltip>
+              {mode === 'servers' && (
+                <Tooltip title="添加服务器">
+                  <Button type="text" size="small" icon={<PlusOutlined />} onClick={openCreateForm} />
+                </Tooltip>
+              )}
+            </span>
           </div>
-        )}
+
+          <div className="panel-body">
+            {mode === 'servers' ? (
+              <div className="server-list">
+                {servers.length === 0 ? (
+                  <Empty
+                    description="暂无服务器"
+                    style={{ padding: '20px 0' }}
+                    image={Empty.PRESENTED_IMAGE_SIMPLE}
+                  >
+                    <Button size="small" icon={<PlusOutlined />} onClick={openCreateForm}>
+                      添加服务器
+                    </Button>
+                  </Empty>
+                ) : (
+                  servers.map((server) => {
+                    const conn = connections[server.id];
+                    const status: ConnectionStatus = conn?.status ?? 'idle';
+                    const menu = serverMenu(server);
+                    return (
+                      <Dropdown key={server.id} menu={menu} trigger={['contextMenu']}>
+                        <div
+                          className={`server-item${server.id === selectedId ? ' active' : ''}`}
+                          onClick={() => selectServer(server.id)}
+                        >
+                          <span
+                            className={`conn-dot ${status}`}
+                            title={
+                              status === 'error'
+                                ? conn?.error || CONN_TITLE.error
+                                : CONN_TITLE[status]
+                            }
+                          />
+                          <span className="server-name">{server.name}</span>
+                          <span className="server-host">
+                            {server.host}:{server.port}
+                          </span>
+                          <Dropdown menu={menu} trigger={['click']}>
+                            <Button
+                              type="text"
+                              size="small"
+                              className="server-more"
+                              icon={<MoreOutlined />}
+                              title="更多操作"
+                              onClick={(e) => e.stopPropagation()}
+                            />
+                          </Dropdown>
+                        </div>
+                      </Dropdown>
+                    );
+                  })
+                )}
+              </div>
+            ) : selected ? (
+              <FileTreePanel key={selected.id} server={selected} />
+            ) : null}
+          </div>
+        </div>
       </div>
 
-      <ServerFormModal
-        open={formOpen}
-        initial={editingServer}
-        onClose={closeForm}
-      />
+      <ServerFormModal open={formOpen} initial={editingServer} onClose={closeForm} />
       {notesServer && (
         <NotesModal
           server={notesServer}

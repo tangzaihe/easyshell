@@ -35,6 +35,16 @@ describe('ops-summarizer', () => {
     expect(line).toMatch(/service_manage \| ok \| restart nginx/);
   });
 
+  it('docker_manage 应归档且摘要含 action', () => {
+    expect(shouldArchiveOps('docker_manage')).toBe(true);
+    const line = summarizeOpsEvent({
+      tool: 'docker_manage',
+      args: { action: 'restart', name: 'web' },
+      result: { success: true, output: 'ok' },
+    });
+    expect(line).toMatch(/docker_manage \| ok \| restart web/);
+  });
+
   it('U-OPS-05: 脱敏 password', () => {
     const line = summarizeOpsEvent({
       tool: 'ssh_exec',

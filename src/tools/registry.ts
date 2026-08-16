@@ -9,9 +9,17 @@ import {
   formatConfirmError,
   formatDenyError,
   waitForConfirm,
+  detectPrivilegeNeed,
+  formatPrivilegeUnavailable,
+  isPrivilegeFailure,
+  privilegeNeedFromFailure,
+  privilegeResultToToolResult,
+  waitForPrivilege,
 } from '../safety';
 import {
   ConfirmAction,
+  PrivilegeHandoffRequest,
+  PrivilegeHandoffResult,
   RegisteredTool,
   ToolContext,
   ToolDefinition,
@@ -111,8 +119,19 @@ class ToolRegistry {
       }
     }
 
+    const proactive = detectPrivilegeNeed(name, args);
+    if (proactive) {
+      return this.resolvePrivilege(name, args, proactive, context);
+    }
+
     try {
       const result = await tool.executor(args, context);
+      if (isPrivilegeFailure(result)) {
+        const reactive = privilegeNeedFromFailure(name, args);
+        if (reactive) {
+          return this.resolvePrivilege(name, args, reactive, context);
+        }
+      }
       if (decision.level === 'confirm') {
         return {
           ...result,
@@ -133,13 +152,33 @@ class ToolRegistry {
     }
   }
 
+  private async resolvePrivilege(
+    name: string,
+    _args: Record<string, unknown>,
+    need: { command: string; reason: string; source: 'sudo' | 'permission_denied' },
+    context: ToolContext,
+  ): Promise<ToolResult> {
+    const handler = context.onPrivilegeHandoff;
+    if (!handler) {
+      return formatPrivilegeUnavailable(need.command);
+    }
+    const req: PrivilegeHandoffRequest = {
+      id: randomUUID(),
+      tool: name,
+      command: need.command,
+      reason: need.reason,
+      source: need.source,
+    };
+    const handed: PrivilegeHandoffResult = await waitForPrivilege(handler, req);
+    return privilegeResultToToolResult(need.command, handed);
+  }
+
   private async resolveConfirm(
     name: string,
     args: Record<string, unknown>,
     decision: { ruleId?: string; reason?: string },
     context: ToolContext,
   ): Promise<ConfirmAction> {
-    if (context.safetyAssumeYes) return 'approve';
     const handler = context.onConfirmRequired;
     if (!handler) return 'deny';
     return waitForConfirm(

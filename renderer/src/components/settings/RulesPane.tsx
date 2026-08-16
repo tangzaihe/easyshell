@@ -164,7 +164,7 @@ export default function RulesPane() {
   return (
     <>
       <div className="settings-hint" style={{ marginBottom: 12 }}>
-        仅约束 AI / Playbook 代执行，不拦截你在终端里手动输入的命令。
+        仅约束 AI 代执行，不拦截你在终端里手动输入的命令。
       </div>
       <Tabs
         activeKey={tab}
@@ -227,6 +227,7 @@ export default function RulesPane() {
                 { value: 'service_manage', label: 'service_manage' },
                 { value: 'process_manage', label: 'process_manage' },
                 { value: 'ssh_write_file', label: 'ssh_write_file' },
+                { value: 'docker_manage', label: 'docker_manage' },
               ]}
             />
           </Form.Item>

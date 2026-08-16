@@ -1,14 +1,13 @@
 /**
- * 底部状态栏:服务器状态 | LLM 模型
+ * 底部状态栏:当前服务器连接状态
  */
-import { ApiOutlined, RobotOutlined } from '@ant-design/icons';
-import { useLLMStore, useServerStore, useUIStore } from '../stores';
+import { ApiOutlined } from '@ant-design/icons';
+import { useServerStore } from '../stores';
+import DownloadTray from './DownloadTray';
 
 export default function StatusBar() {
   const server = useServerStore((s) => s.servers.find((x) => x.id === s.selectedServerId));
   const connections = useServerStore((s) => s.connections);
-  const active = useLLMStore((s) => s.active);
-  const setSettingsOpen = useUIStore((s) => s.setSettingsOpen);
   const conn = server ? connections[server.id] : undefined;
 
   return (
@@ -23,14 +22,7 @@ export default function StatusBar() {
           </span>
         )}
       </div>
-      <div
-        className={`status-item clickable${active ? '' : ' needs-setup'}`}
-        onClick={() => setSettingsOpen(true, 'models')}
-        title="系统设置 · 模型列表"
-      >
-        <RobotOutlined />
-        <span>{active ? `${active.name} · ${active.model}` : '未配置 LLM'}</span>
-      </div>
+      <DownloadTray />
     </div>
   );
 }

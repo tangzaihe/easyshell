@@ -1,7 +1,9 @@
 /**
  * 测试用 Mock SSH —— 覆盖核心场景,无需真实网络
  */
-import { SSHManager } from '../../src/types';
+import * as fs from 'fs';
+import * as path from 'path';
+import { RemoteStat, SSHManager, TransferIoOptions } from '../../src/types';
 
 export interface MockSSHOptions {
   /** command 子串 → 返回内容;未命中用 defaultStdout */
@@ -9,17 +11,18 @@ export interface MockSSHOptions {
   defaultStdout?: string;
   defaultCode?: number;
   files?: Record<string, string>;
+  directories?: string[];
   connectError?: Error;
 }
 
 export class MockSSHManager implements SSHManager {
   connectCalls = 0;
   execCalls: string[] = [];
+  uploads: Array<{ localPath: string; remotePath: string }> = [];
+  downloads: Array<{ remotePath: string; localPath: string }> = [];
   private connected = false;
-  private opts: Required<
-    Pick<MockSSHOptions, 'defaultStdout' | 'defaultCode'>
-  > &
-    MockSSHOptions;
+  private opts: Required<Pick<MockSSHOptions, 'defaultStdout' | 'defaultCode'>> & MockSSHOptions;
+  private dirSet: Set<string>;
 
   constructor(opts: MockSSHOptions = {}) {
     this.opts = {
@@ -27,6 +30,7 @@ export class MockSSHManager implements SSHManager {
       defaultCode: opts.defaultCode ?? 0,
       ...opts,
     };
+    this.dirSet = new Set(opts.directories ?? []);
   }
 
   async connect(): Promise<void> {
@@ -57,12 +61,22 @@ export class MockSSHManager implements SSHManager {
     };
   }
 
-  async upload(_localPath: string, _remotePath: string): Promise<void> {
-    /* no-op */
+  async upload(localPath: string, remotePath: string, opts?: TransferIoOptions): Promise<void> {
+    if (opts?.signal?.aborted) throw new Error('已取消');
+    this.uploads.push({ localPath, remotePath });
+    if (!this.opts.files) this.opts.files = {};
+    this.opts.files[remotePath] = `[uploaded:${localPath}]`;
+    opts?.onProgress?.(1, 1);
   }
 
-  async download(_remotePath: string, _localPath: string): Promise<void> {
-    /* no-op */
+  async download(remotePath: string, localPath: string, opts?: TransferIoOptions): Promise<void> {
+    if (opts?.signal?.aborted) throw new Error('已取消');
+    const content = this.opts.files?.[remotePath];
+    if (content === undefined) throw new Error(`文件不存在: ${remotePath}`);
+    this.downloads.push({ remotePath, localPath });
+    fs.mkdirSync(path.dirname(localPath), { recursive: true });
+    fs.writeFileSync(localPath, content);
+    opts?.onProgress?.(content.length, content.length);
   }
 
   async readFile(remotePath: string): Promise<string> {
@@ -77,7 +91,17 @@ export class MockSSHManager implements SSHManager {
   }
 
   async exists(remotePath: string): Promise<boolean> {
-    return this.opts.files?.[remotePath] !== undefined;
+    return (await this.stat(remotePath)) != null;
+  }
+
+  async stat(remotePath: string): Promise<RemoteStat | null> {
+    const normalized = remotePath.replace(/\/+$/, '') || '/';
+    if (this.dirSet.has(remotePath) || this.dirSet.has(normalized)) {
+      return { isDirectory: true, size: 0 };
+    }
+    const content = this.opts.files?.[remotePath] ?? this.opts.files?.[normalized];
+    if (content === undefined) return null;
+    return { isDirectory: false, size: content.length };
   }
 
   disconnect(): void {

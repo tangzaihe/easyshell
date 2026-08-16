@@ -16,6 +16,21 @@ interface TerminalSession {
 
 const terminals = new Map<number, TerminalSession>();
 
+export function hasTerminal(serverId: number): boolean {
+  return terminals.has(serverId);
+}
+
+export function writeTerminal(serverId: number, data: string): boolean {
+  const t = terminals.get(serverId);
+  if (!t) return false;
+  t.stream.write(data);
+  return true;
+}
+
+export function getTerminalStream(serverId: number): ClientChannel | undefined {
+  return terminals.get(serverId)?.stream;
+}
+
 export function registerTerminalIpc(
   ipc: IpcMain,
   getWindow: () => BrowserWindow | null,

@@ -5,8 +5,17 @@
  */
 import * as fs from 'fs';
 import * as path from 'path';
+import { pipeline } from 'stream/promises';
+import { Transform } from 'stream';
 import { Client, ClientChannel, ConnectConfig, SFTPWrapper } from 'ssh2';
-import { SSHConfig, SSHManager } from '../types';
+import { RemoteStat, SSHConfig, SSHManager, TransferIoOptions } from '../types';
+import {
+  fileTypeFromMode,
+  parseFsIdentityOutput,
+  RemoteDirEntry,
+  RemoteIdentity,
+  withUnixAccess,
+} from './unix-access';
 
 export interface ExecResult {
   code: number;
@@ -24,6 +33,7 @@ export class SSHConnectionManager implements SSHManager {
   private client: Client | null = null;
   private sftp: SFTPWrapper | null = null;
   private connected = false;
+  private fsIdentity: RemoteIdentity | null = null;
 
   constructor(config: SSHConfig) {
     this.config = config;
@@ -134,25 +144,77 @@ export class SSHConnectionManager implements SSHManager {
     return this.sftp;
   }
 
-  async upload(localPath: string, remotePath: string): Promise<void> {
+  async stat(remotePath: string): Promise<RemoteStat | null> {
     await this.connect();
     const sftp = await this.getSFTP();
-    await new Promise<void>((resolve, reject) => {
-      sftp.fastPut(localPath, remotePath, (err) =>
-        err ? reject(err) : resolve(),
-      );
+    return new Promise((resolve) => {
+      sftp.stat(remotePath, (err, attrs) => {
+        if (err || !attrs) return resolve(null);
+        resolve({ isDirectory: attrs.isDirectory(), size: Number(attrs.size) || 0 });
+      });
     });
   }
 
-  async download(remotePath: string, localPath: string): Promise<void> {
+  async upload(localPath: string, remotePath: string, opts?: TransferIoOptions): Promise<void> {
     await this.connect();
     const sftp = await this.getSFTP();
-    fs.mkdirSync(path.dirname(localPath), { recursive: true });
-    await new Promise<void>((resolve, reject) => {
-      sftp.fastGet(remotePath, localPath, (err) =>
-        err ? reject(err) : resolve(),
-      );
+    const total = fs.statSync(localPath).size;
+    await this.pipeTransfer(fs.createReadStream(localPath), sftp.createWriteStream(remotePath), {
+      total,
+      opts,
     });
+  }
+
+  async download(remotePath: string, localPath: string, opts?: TransferIoOptions): Promise<void> {
+    await this.connect();
+    const sftp = await this.getSFTP();
+    const remote = await this.stat(remotePath);
+    fs.mkdirSync(path.dirname(localPath), { recursive: true });
+    try {
+      await this.pipeTransfer(sftp.createReadStream(remotePath), fs.createWriteStream(localPath), {
+        total: remote?.size ?? 0,
+        opts,
+      });
+    } catch (err) {
+      try {
+        fs.unlinkSync(localPath);
+      } catch {
+        /* ignore partial */
+      }
+      throw err;
+    }
+  }
+
+  private async pipeTransfer(
+    read: NodeJS.ReadableStream,
+    write: NodeJS.WritableStream,
+    info: { total: number; opts?: TransferIoOptions },
+  ): Promise<void> {
+    if (info.opts?.signal?.aborted) {
+      throw new Error('已取消');
+    }
+    let transferred = 0;
+    const onAbort = () => {
+      (read as { destroy?: (err?: Error) => void }).destroy?.(new Error('已取消'));
+      (write as { destroy?: (err?: Error) => void }).destroy?.(new Error('已取消'));
+    };
+    info.opts?.signal?.addEventListener('abort', onAbort, { once: true });
+    const counter = new Transform({
+      transform(chunk, _enc, cb) {
+        if (info.opts?.signal?.aborted) {
+          cb(new Error('已取消'));
+          return;
+        }
+        transferred += chunk.length;
+        info.opts?.onProgress?.(transferred, info.total);
+        cb(null, chunk);
+      },
+    });
+    try {
+      await pipeline(read, counter, write);
+    } finally {
+      info.opts?.signal?.removeEventListener('abort', onAbort);
+    }
   }
 
   async readFile(remotePath: string): Promise<string> {
@@ -191,40 +253,75 @@ export class SSHConnectionManager implements SSHManager {
     });
   }
 
-  /** 列出远程目录内容(SFTP readdir),供文件树/浏览使用 */
-  async listDir(
-    remotePath: string,
-  ): Promise<
-    Array<{
-      name: string;
-      type: 'file' | 'directory' | 'symlink' | 'other';
-      size: number;
-      mtime: number;
-      mode: number;
-    }>
-  > {
+  /**
+   * 当前 SSH 用户的 uid/gid/组 + $HOME。
+   * 供文件树默认目录与权限提示使用；身份取不到时 uid=-1（权限 fail-open）。
+   */
+  async getFsIdentity(): Promise<RemoteIdentity> {
     await this.connect();
+    if (this.fsIdentity) return this.fsIdentity;
+
+    const username = this.config.username;
+    let parsed = parseFsIdentityOutput('', { username });
+    try {
+      const result = await this.exec(
+        'printf \'%s\\n%s\\n%s\\n%s\\n\' "$(id -u)" "$(id -g)" "$(id -G)" "${HOME:-}"',
+        { timeout: 10_000 },
+      );
+      parsed = parseFsIdentityOutput(result.stdout, { username });
+    } catch {
+      /* 走 realpath 兜底 */
+    }
+
+    if (!parsed.home) {
+      parsed.home = await this.sftpRealpath('.').catch(() =>
+        username === 'root' ? '/root' : `/home/${username}`,
+      );
+    }
+
+    this.fsIdentity = parsed;
+    return parsed;
+  }
+
+  private async sftpRealpath(remotePath: string): Promise<string> {
     const sftp = await this.getSFTP();
     return new Promise((resolve, reject) => {
-      sftp.readdir(remotePath, (err, list) => {
-        if (err) return reject(err);
-        resolve(
-          list.map((item) => ({
-            name: item.filename,
-            type: item.attrs.isDirectory()
-              ? ('directory' as const)
-              : item.attrs.isFile()
-                ? ('file' as const)
-                : item.attrs.isSymbolicLink()
-                  ? ('symlink' as const)
-                  : ('other' as const),
-            size: item.attrs.size,
-            mtime: item.attrs.mtime,
-            mode: item.attrs.mode,
-          })),
-        );
-      });
+      sftp.realpath(remotePath, (err, abs) => (err ? reject(err) : resolve(abs)));
     });
+  }
+
+  /** 列出远程目录内容(SFTP readdir),供文件树/浏览使用 */
+  async listDir(remotePath: string): Promise<RemoteDirEntry[]> {
+    await this.connect();
+    const identity = await this.getFsIdentity().catch(() => null);
+    const sftp = await this.getSFTP();
+    const list = await new Promise<Array<{ filename: string; attrs: { mode: number; uid: number; gid: number; size: number; mtime: number } }>>(
+      (resolve, reject) => {
+        sftp.readdir(remotePath, (err, entries) => (err ? reject(err) : resolve(entries)));
+      },
+    );
+
+    const entries: RemoteDirEntry[] = list
+      .filter((item) => item.filename !== '.' && item.filename !== '..')
+      .map((item) =>
+        withUnixAccess(identity, {
+          name: item.filename,
+          type: fileTypeFromMode(item.attrs.mode),
+          size: item.attrs.size,
+          mtime: item.attrs.mtime,
+          mode: item.attrs.mode,
+          uid: item.attrs.uid,
+          gid: item.attrs.gid,
+        }),
+      );
+
+    entries.sort((a, b) => {
+      const ad = a.type === 'directory' ? 0 : 1;
+      const bd = b.type === 'directory' ? 0 : 1;
+      if (ad !== bd) return ad - bd;
+      return a.name.localeCompare(b.name);
+    });
+    return entries;
   }
 
   /** 打开交互式 shell(PTY 终端用),返回 ssh2 stream */
@@ -247,6 +344,7 @@ export class SSHConnectionManager implements SSHManager {
     }
     this.client = null;
     this.sftp = null;
+    this.fsIdentity = null;
     this.connected = false;
   }
 }

@@ -1,6 +1,6 @@
 /**
  * EasyShell 核心类型契约
- * 定义 CLI 与 Electron 共享的全部接口与类型
+ * 桌面端（Electron）与共享引擎使用的接口
  */
 
 export type ProviderType = 'openai' | 'ollama' | 'anthropic' | 'custom';
@@ -33,15 +33,6 @@ export interface ServerProfile {
   tags?: string[];
   ssh: SSHConfig;
   enabledTools?: string[];
-}
-
-/** 全局配置(CLI) */
-export interface SmartShellConfig {
-  llm: LLMConfig;
-  servers: ServerProfile[];
-  defaultTools?: string[];
-  maxIterations?: number;
-  systemPrompt?: string;
 }
 
 export type AgentRole = 'system' | 'user' | 'assistant' | 'tool';
@@ -83,17 +74,87 @@ export interface ConfirmRequest {
 
 export type ConfirmAction = 'approve' | 'deny' | 'timeout';
 
+export type PrivilegeSource = 'sudo' | 'permission_denied';
+export type PrivilegeAction = 'run_in_terminal' | 'skip' | 'deny' | 'timeout';
+
+/** sudo 交接：列出命令，用户在中间终端输入密码后回调 */
+export interface PrivilegeHandoffRequest {
+  id: string;
+  tool: string;
+  command: string;
+  reason: string;
+  source: PrivilegeSource;
+}
+
+export interface PrivilegeHandoffResult {
+  action: PrivilegeAction;
+  success?: boolean;
+  output?: string;
+  exitCode?: number;
+  error?: string;
+}
+
+/** 对话附件（主进程持有真实路径，模型只见 id/name/size） */
+export interface TransferAttachmentMeta {
+  id: string;
+  name: string;
+  size: number;
+}
+
+export interface TransferAttachmentLocal extends TransferAttachmentMeta {
+  localPath: string;
+}
+
+export interface TransferHandle {
+  id: string;
+  signal: AbortSignal;
+}
+
+export interface TransferProgressPayload {
+  id: string;
+  kind: 'upload' | 'download';
+  name: string;
+  serverName?: string;
+  remotePath: string;
+  localPath?: string;
+  transferred: number;
+  total: number;
+}
+
+/** 桌面端注入的传输运行时 */
+export interface TransferRuntime {
+  resolveAttachment?: (id: string) => TransferAttachmentLocal | undefined;
+  downloadDir?: string;
+  maxFileBytes?: number;
+  allowedExtensions?: string[];
+  enforceLocalJail?: boolean;
+  isLocalPathAllowed?: (absPath: string, kind: 'upload' | 'download') => boolean;
+  beginTransfer?: (info: {
+    kind: 'upload' | 'download';
+    name: string;
+    remotePath: string;
+    localPath?: string;
+    total: number;
+  }) => TransferHandle;
+  onTransferProgress?: (p: TransferProgressPayload) => void;
+  finishTransfer?: (
+    id: string,
+    result: { status: 'success' | 'error' | 'cancelled'; error?: string; localPath?: string },
+  ) => void;
+}
+
 /** 工具执行上下文 */
 export interface ToolContext {
   server?: ServerProfile;
   sshManager?: SSHManager;
-  configPath?: string;
-  /** 命中 confirm 时回调；缺省且未 assumeYes 则拒绝执行 */
+  /** 命中 confirm 时回调；缺省则拒绝执行 */
   onConfirmRequired?: (req: ConfirmRequest) => Promise<ConfirmAction>;
-  /** 仅跳过 confirm，永不跳过 deny（CLI 自动化） */
-  safetyAssumeYes?: boolean;
+  /** sudo / 权限失败时改走交互终端；缺省则返回需手动执行的错误 */
+  onPrivilegeHandoff?: (req: PrivilegeHandoffRequest) => Promise<PrivilegeHandoffResult>;
   /** 确认等待超时，默认 120000ms */
   confirmTimeoutMs?: number;
+  /** 文件上传/下载（桌面端注入） */
+  transfers?: TransferRuntime;
   [key: string]: unknown;
 }
 
@@ -116,24 +177,14 @@ export interface RegisteredTool {
   executor: ToolExecutor;
 }
 
-export type ErrorStrategy = 'abort' | 'continue' | 'retry';
-
-/** Playbook 步骤 */
-export interface PlaybookStep {
-  name: string;
-  tool: string;
-  args?: Record<string, unknown>;
-  onError?: ErrorStrategy;
-  retries?: number;
+export interface TransferIoOptions {
+  onProgress?: (transferred: number, total: number) => void;
+  signal?: AbortSignal;
 }
 
-/** Playbook 定义 */
-export interface Playbook {
-  name: string;
-  description?: string;
-  target: string | string[];
-  steps: PlaybookStep[];
-  requireConfirmation?: boolean;
+export interface RemoteStat {
+  isDirectory: boolean;
+  size: number;
 }
 
 /** SSH 会话管理器接口 */
@@ -143,11 +194,12 @@ export interface SSHManager {
     command: string,
     options?: { cwd?: string; timeout?: number },
   ): Promise<{ code: number; stdout: string; stderr: string }>;
-  upload(localPath: string, remotePath: string): Promise<void>;
-  download(remotePath: string, localPath: string): Promise<void>;
+  upload(localPath: string, remotePath: string, opts?: TransferIoOptions): Promise<void>;
+  download(remotePath: string, localPath: string, opts?: TransferIoOptions): Promise<void>;
   readFile(remotePath: string): Promise<string>;
   writeFile(remotePath: string, content: string, mode?: number): Promise<void>;
   exists(path: string): Promise<boolean>;
+  stat(remotePath: string): Promise<RemoteStat | null>;
   disconnect(): void;
 }
 
@@ -188,15 +240,21 @@ export interface AgentEngineOptions {
   /** 注入自定义 LLM(如 StubLLM);缺省使用 LLMProvider(config) */
   llm?: LLMChat;
   onThinking?: (iteration: number) => void;
-  onToolCall?: (tool: string, args: Record<string, unknown>) => void;
+  onToolCall?: (
+    tool: string,
+    args: Record<string, unknown>,
+    info?: { toolCallId: string; batch: ToolCall[] },
+  ) => void;
   onToolResult?: (
     tool: string,
     result: ToolResult,
     args: Record<string, unknown>,
     durationMs: number,
+    info?: { toolCallId: string },
   ) => void;
   onAssistantMessage?: (content: string) => void;
   onConfirmRequired?: (req: ConfirmRequest) => Promise<ConfirmAction>;
+  onPrivilegeHandoff?: (req: PrivilegeHandoffRequest) => Promise<PrivilegeHandoffResult>;
 }
 
 /* ---------------- 桌面端(数据库)相关类型 ---------------- */
@@ -256,9 +314,71 @@ export interface LLMConfigRecord {
 
 export type ThemePreference = 'light' | 'dark' | 'system';
 
+export const FONT_SIZE_MIN = 12;
+export const FONT_SIZE_MAX = 18;
+export const DEFAULT_UI_FONT_SIZE = 14;
+export const DEFAULT_TERMINAL_FONT_SIZE = 13;
+
+export function clampFontSize(value: unknown, fallback: number): number {
+  const n = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(FONT_SIZE_MAX, Math.max(FONT_SIZE_MIN, Math.round(n)));
+}
+
 export interface AppearanceSettings {
   theme: ThemePreference;
   fontSize: number;
+  terminalFontSize: number;
+}
+
+export const DEFAULT_MAX_FILE_SIZE_MB = 512;
+export const MIN_MAX_FILE_SIZE_MB = 1;
+export const HARD_MAX_FILE_SIZE_MB = 4096;
+export const DEFAULT_TRANSFER_FOLDER = 'EasyShell';
+
+export function clampMaxFileSizeMB(value: unknown, fallback = DEFAULT_MAX_FILE_SIZE_MB): number {
+  const n = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(HARD_MAX_FILE_SIZE_MB, Math.max(MIN_MAX_FILE_SIZE_MB, Math.round(n)));
+}
+
+/** 文件传输偏好（downloadRoot 空字符串表示使用系统默认） */
+export interface TransferSettingsStored {
+  downloadRoot: string;
+  maxFileSizeMB: number;
+  allowedExtensions: string[];
+}
+
+/** 给 UI / IPC 的已解析传输设置 */
+export interface TransferSettings {
+  downloadRoot: string;
+  downloadRootIsDefault: boolean;
+  maxFileSizeMB: number;
+  allowedExtensions: string[];
+}
+
+export const DEFAULT_EDITOR_MAX_FILE_SIZE_MB = 10;
+export const MIN_EDITOR_MAX_FILE_SIZE_MB = 1;
+/** 编辑器在渲染进程内存中打开全文，上限低于传输 */
+export const HARD_EDITOR_MAX_FILE_SIZE_MB = 32;
+
+export function clampEditorMaxFileSizeMB(
+  value: unknown,
+  fallback = DEFAULT_EDITOR_MAX_FILE_SIZE_MB,
+): number {
+  const n = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(HARD_EDITOR_MAX_FILE_SIZE_MB, Math.max(MIN_EDITOR_MAX_FILE_SIZE_MB, Math.round(n)));
+}
+
+export interface EditorSettings {
+  maxFileSizeMB: number;
+}
+
+export interface AppSettings {
+  appearance: AppearanceSettings;
+  transfer: TransferSettings;
+  editor: EditorSettings;
 }
 
 /** Agent 会话记录 */

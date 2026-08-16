@@ -12,7 +12,8 @@ const LEVEL_RANK: Record<RiskLevel, number> = {
   deny: 2,
 };
 
-const PATH_ARG_FIELDS = ['path', 'remote_path', 'local_path'];
+/** 仅匹配远程路径，避免本机 local_path 误中 /etc 等规则 */
+const PATH_ARG_FIELDS = ['path', 'remote_path'];
 
 let extraRules: PolicyRule[] = [];
 let disabledConfirmIds = new Set<string>();
@@ -108,6 +109,28 @@ function matchWhenRule(
   };
 }
 
+const DOT_SSH_PATH_RE = /(?:^|\/)\.ssh(?:\/|$)/i;
+
+/** 任意用户 home 下的 .ssh 目录写入需确认（authorized_keys 仍走 deny） */
+function matchDotSshWritePath(
+  toolName: string,
+  args: Record<string, unknown>,
+): PolicyDecision | null {
+  if (toolName !== 'ssh_write_file' && toolName !== 'ssh_upload') return null;
+  for (const field of ['path', 'remote_path']) {
+    const val = args[field];
+    if (typeof val === 'string' && DOT_SSH_PATH_RE.test(val.replace(/\\/g, '/'))) {
+      return {
+        level: 'confirm',
+        ruleId: 'confirm.write.sensitive',
+        reason: '将写入 SSH 目录，请确认路径无误',
+        matchedCommand: val,
+      };
+    }
+  }
+  return null;
+}
+
 /** 任意用户 home 下的 authorized_keys 写入 */
 function matchAuthorizedKeysPath(
   toolName: string,
@@ -150,6 +173,9 @@ export function evaluatePolicyStrict(
 
   const ak = matchAuthorizedKeysPath(toolName, args);
   if (ak) decision = decideWorse(decision, ak);
+
+  const sshDir = matchDotSshWritePath(toolName, args);
+  if (sshDir) decision = decideWorse(decision, sshDir);
 
   for (const rule of active) {
     if (!ruleAppliesToTool(rule, toolName)) continue;

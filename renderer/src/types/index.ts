@@ -79,6 +79,19 @@ export interface FileEntry {
   size: number;
   mtime: number;
   mode: number;
+  uid: number;
+  gid: number;
+  canRead: boolean;
+  canWrite: boolean;
+  canEnter: boolean;
+}
+
+export interface RemoteFsIdentity {
+  uid: number;
+  gid: number;
+  groups: number[];
+  home: string;
+  username: string;
 }
 
 export interface ServerTestResult {
@@ -102,6 +115,10 @@ export interface PendingConfirm {
   args: Record<string, unknown>;
   ruleId: string;
   reason: string;
+  kind?: 'confirm' | 'privilege';
+  command?: string;
+  serverId?: number | null;
+  source?: string;
 }
 
 export interface AgentEvent {
@@ -112,7 +129,10 @@ export interface AgentEvent {
     | 'message'
     | 'done'
     | 'error'
-    | 'confirm_required';
+    | 'confirm_required'
+    | 'privilege_required'
+    | 'transfer_progress'
+    | 'transfer_done';
   sessionId: string;
   iteration?: number;
   tool?: string;
@@ -124,6 +144,18 @@ export interface AgentEvent {
   requestId?: string;
   ruleId?: string;
   reason?: string;
+  command?: string;
+  serverId?: number | null;
+  source?: string;
+  transferId?: string;
+  kind?: 'upload' | 'download';
+  name?: string;
+  serverName?: string;
+  remotePath?: string;
+  localPath?: string;
+  transferred?: number;
+  total?: number;
+  status?: 'success' | 'error' | 'cancelled';
 }
 
 export type ThemePreference = 'light' | 'dark' | 'system';
@@ -131,9 +163,33 @@ export type ThemePreference = 'light' | 'dark' | 'system';
 export interface AppearanceSettings {
   theme: ThemePreference;
   fontSize: number;
+  terminalFontSize: number;
 }
 
-export type SettingsTab = 'servers' | 'models' | 'appearance' | 'rules';
+export interface TransferSettings {
+  downloadRoot: string;
+  downloadRootIsDefault: boolean;
+  maxFileSizeMB: number;
+  allowedExtensions: string[];
+}
+
+export interface EditorSettings {
+  maxFileSizeMB: number;
+}
+
+export interface AppSettings {
+  appearance: AppearanceSettings;
+  transfer: TransferSettings;
+  editor: EditorSettings;
+}
+
+export interface TransferAttachment {
+  id: string;
+  name: string;
+  size: number;
+}
+
+export type SettingsTab = 'servers' | 'models' | 'appearance' | 'rules' | 'transfer';
 
 export interface PolicyRuleView {
   id: string;
@@ -162,6 +218,7 @@ export interface IpcApi {
     update: (name: string, data: Partial<ServerFormValues>) => Promise<ServerRecord | undefined>;
     delete: (name: string) => Promise<{ ok: boolean }>;
     test: (name: string) => Promise<ServerTestResult>;
+    fsIdentity: (name: string) => Promise<RemoteFsIdentity>;
     listDir: (name: string, remotePath: string) => Promise<FileEntry[]>;
     readFile: (name: string, remotePath: string) => Promise<string>;
     writeFile: (name: string, remotePath: string, content: string) => Promise<{ success: boolean }>;
@@ -183,13 +240,22 @@ export interface IpcApi {
       sessionId?: string;
       serverId: number | null;
       input: string;
+      attachmentIds?: string[];
     }) => Promise<{ sessionId: string }>;
     abort: () => Promise<{ ok: boolean }>;
+    pickFiles: () => Promise<{ attachments: TransferAttachment[]; errors: string[] }>;
+    stagePaths: (paths: string[]) => Promise<{ attachments: TransferAttachment[]; errors: string[] }>;
+    cancelTransfer: (transferId: string) => Promise<{ ok: boolean }>;
+    openPath: (localPath: string) => Promise<{ ok: boolean }>;
+    revealPath: (localPath: string) => Promise<{ ok: boolean }>;
     onEvent: (cb: (event: AgentEvent) => void) => () => void;
     history: (sessionId: string) => Promise<MessageRecord[]>;
     sessions: () => Promise<AgentSession[]>;
     deleteSession: (sessionId: string) => Promise<{ ok: boolean }>;
-    confirm: (payload: { requestId: string; action: 'approve' | 'deny' }) => Promise<{ ok: boolean }>;
+    confirm: (payload: {
+      requestId: string;
+      action: 'approve' | 'deny' | 'run_in_terminal' | 'skip';
+    }) => Promise<{ ok: boolean }>;
   };
   llm: {
     list: () => Promise<LLMConfigRecord[]>;
@@ -200,8 +266,17 @@ export interface IpcApi {
     active: () => Promise<LLMConfigRecord | undefined>;
   };
   settings: {
-    get: () => Promise<AppearanceSettings>;
-    set: (patch: Partial<AppearanceSettings>) => Promise<AppearanceSettings>;
+    get: () => Promise<AppSettings>;
+    set: (patch: {
+      appearance?: Partial<AppearanceSettings>;
+      transfer?: Partial<{
+        downloadRoot: string;
+        maxFileSizeMB: number;
+        allowedExtensions: string[];
+      }>;
+      editor?: Partial<EditorSettings>;
+    }) => Promise<AppSettings>;
+    pickDirectory: () => Promise<{ canceled: true } | { canceled: false; path: string }>;
     nativeTheme: () => Promise<{ shouldUseDarkColors: boolean }>;
     onNativeTheme: (cb: (shouldUseDarkColors: boolean) => void) => () => void;
   };

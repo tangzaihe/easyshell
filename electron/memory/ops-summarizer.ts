@@ -14,6 +14,7 @@ export const OPS_LOG_TOOLS = new Set([
   'mem_check',
   'network_trace',
   'process_manage',
+  'docker_manage',
 ]);
 
 const SUMMARY_MAX = 80;
@@ -50,11 +51,11 @@ function buildDetail(tool: string, args: Record<string, unknown>, result: ToolRe
     case 'ssh_exec':
       return str(args.command) || fallbackOutput(result);
     case 'ssh_upload':
-      return `${str(args.local_path)} → ${str(args.remote_path)}`.trim();
+      return `${str(args.attachment_id) || str(args.local_path)} → ${str(args.remote_path)}`.trim();
     case 'ssh_write_file':
       return `写入 ${str(args.path)}`;
     case 'sys_info':
-      return `采集 ${str(args.category) || 'all'}`;
+      return `采集 ${str(args.category) || 'os'}`;
     case 'service_manage':
       return `${str(args.action)} ${str(args.service) || str(args.name)}`.trim() || fallbackOutput(result);
     case 'log_analyze':
@@ -65,6 +66,8 @@ function buildDetail(tool: string, args: Record<string, unknown>, result: ToolRe
       return `${str(args.target) || 'connections'} ${str(args.host)}`.trim();
     case 'process_manage':
       return `${str(args.action)} ${str(args.pid) || str(args.name) || ''}`.trim() || fallbackOutput(result);
+    case 'docker_manage':
+      return `${str(args.action)} ${str(args.name) || str(args.compose_file) || ''}`.trim() || fallbackOutput(result);
     default:
       return fallbackOutput(result);
   }

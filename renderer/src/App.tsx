@@ -19,6 +19,8 @@ export default function App() {
   const fetchConfigs = useLLMStore((s) => s.fetchConfigs);
   const hydrateAppearance = useUIStore((s) => s.hydrateAppearance);
   const resolvedDark = useUIStore((s) => s.resolvedDark);
+  const fontSize = useUIStore((s) => s.fontSize);
+  const terminalFontSize = useUIStore((s) => s.terminalFontSize);
 
   const [leftWidth, setLeftWidth] = useState(260);
   const [rightWidth, setRightWidth] = useState(380);
@@ -64,6 +66,12 @@ export default function App() {
   }, [resolvedDark]);
 
   useEffect(() => {
+    const root = document.documentElement;
+    root.style.setProperty('--app-font-size', `${fontSize}px`);
+    root.style.setProperty('--term-font-size', `${terminalFontSize}px`);
+  }, [fontSize, terminalFontSize]);
+
+  useEffect(() => {
     const onMove = (ev: MouseEvent) => {
       const drag = dragRef.current;
       if (!drag) return;
@@ -100,6 +108,7 @@ export default function App() {
         token: {
           colorPrimary: '#2f81f7',
           borderRadius: 6,
+          fontSize,
           colorBgLayout: resolvedDark ? '#1e1e1e' : '#ffffff',
         },
       }}

@@ -1,8 +1,9 @@
 /**
- * 将助手正文拆成说明气泡与命令卡
+ * 将助手正文拆成 Markdown 气泡与命令卡
  */
 import { parseMessageBlocks } from '@easyshell/core/chat/parse-message-blocks';
 import CommandCard from './CommandCard';
+import MarkdownBody from './MarkdownBody';
 
 export default function AssistantContent({ content }: { content: string }) {
   if (!content) {
@@ -22,7 +23,9 @@ export default function AssistantContent({ content }: { content: string }) {
           if (!text.trim()) return null;
           return (
             <div key={i} className="chat-msg assistant">
-              <div className="chat-bubble">{text}</div>
+              <div className="chat-bubble chat-bubble-md">
+                <MarkdownBody text={text} />
+              </div>
             </div>
           );
         }

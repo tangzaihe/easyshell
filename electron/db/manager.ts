@@ -9,11 +9,20 @@ import { decryptText, encryptText } from './crypto';
 import {
   AgentSessionRecord,
   AppearanceSettings,
+  clampFontSize,
+  clampMaxFileSizeMB,
+  clampEditorMaxFileSizeMB,
+  DEFAULT_EDITOR_MAX_FILE_SIZE_MB,
+  DEFAULT_MAX_FILE_SIZE_MB,
+  DEFAULT_TERMINAL_FONT_SIZE,
+  DEFAULT_UI_FONT_SIZE,
+  EditorSettings,
   KnowledgeCategory,
   LLMConfigRecord,
   MessageRecord,
   ServerRecord,
   ThemePreference,
+  TransferSettingsStored,
 } from '../../src/types';
 import { parseSafetyPolicyJson, SafetyPolicyState } from '../../src/safety/policy';
 
@@ -537,15 +546,83 @@ export class DatabaseManager {
     const themeRaw = this.getAppSetting('appearance.theme');
     const theme: ThemePreference =
       themeRaw === 'light' || themeRaw === 'dark' || themeRaw === 'system' ? themeRaw : 'dark';
-    const fontRaw = this.getAppSetting('appearance.fontSize');
-    const fontSize = fontRaw ? Number(fontRaw) : 14;
-    return { theme, fontSize: Number.isFinite(fontSize) ? fontSize : 14 };
+    const fontSize = clampFontSize(this.getAppSetting('appearance.fontSize'), DEFAULT_UI_FONT_SIZE);
+    const terminalFontSize = clampFontSize(
+      this.getAppSetting('appearance.terminalFontSize'),
+      DEFAULT_TERMINAL_FONT_SIZE,
+    );
+    return { theme, fontSize, terminalFontSize };
   }
 
   setAppearance(patch: Partial<AppearanceSettings>): AppearanceSettings {
     if (patch.theme) this.setAppSetting('appearance.theme', patch.theme);
-    if (patch.fontSize != null) this.setAppSetting('appearance.fontSize', String(patch.fontSize));
+    if (patch.fontSize != null) {
+      this.setAppSetting(
+        'appearance.fontSize',
+        String(clampFontSize(patch.fontSize, DEFAULT_UI_FONT_SIZE)),
+      );
+    }
+    if (patch.terminalFontSize != null) {
+      this.setAppSetting(
+        'appearance.terminalFontSize',
+        String(clampFontSize(patch.terminalFontSize, DEFAULT_TERMINAL_FONT_SIZE)),
+      );
+    }
     return this.getAppearance();
+  }
+
+  getTransferStored(): TransferSettingsStored {
+    const root = this.getAppSetting('transfer.downloadRoot') ?? '';
+    const maxFileSizeMB = clampMaxFileSizeMB(
+      this.getAppSetting('transfer.maxFileSizeMB'),
+      DEFAULT_MAX_FILE_SIZE_MB,
+    );
+    let allowedExtensions: string[] = [];
+    const raw = this.getAppSetting('transfer.allowedExtensions');
+    if (raw) {
+      try {
+        const parsed = JSON.parse(raw) as unknown;
+        if (Array.isArray(parsed)) allowedExtensions = parsed.map((x) => String(x));
+      } catch {
+        allowedExtensions = raw.split(/[,，\s]+/).filter(Boolean);
+      }
+    }
+    return { downloadRoot: root, maxFileSizeMB, allowedExtensions };
+  }
+
+  setTransferStored(patch: Partial<TransferSettingsStored>): TransferSettingsStored {
+    if (patch.downloadRoot !== undefined) {
+      this.setAppSetting('transfer.downloadRoot', patch.downloadRoot);
+    }
+    if (patch.maxFileSizeMB != null) {
+      this.setAppSetting(
+        'transfer.maxFileSizeMB',
+        String(clampMaxFileSizeMB(patch.maxFileSizeMB)),
+      );
+    }
+    if (patch.allowedExtensions) {
+      this.setAppSetting('transfer.allowedExtensions', JSON.stringify(patch.allowedExtensions));
+    }
+    return this.getTransferStored();
+  }
+
+  getEditor(): EditorSettings {
+    return {
+      maxFileSizeMB: clampEditorMaxFileSizeMB(
+        this.getAppSetting('editor.maxFileSizeMB'),
+        DEFAULT_EDITOR_MAX_FILE_SIZE_MB,
+      ),
+    };
+  }
+
+  setEditor(patch: Partial<EditorSettings>): EditorSettings {
+    if (patch.maxFileSizeMB != null) {
+      this.setAppSetting(
+        'editor.maxFileSizeMB',
+        String(clampEditorMaxFileSizeMB(patch.maxFileSizeMB)),
+      );
+    }
+    return this.getEditor();
   }
 
   /* ================= 安全策略 ================= */

@@ -5,7 +5,7 @@
 ## 入口
 
 - 左栏齿轮：打开系统设置，记住上次页签（首次为服务器配置）。
-- 状态栏模型名：打开系统设置并落到「模型列表」。
+- 右栏标题（当前模型名）：下拉切换已配置模型；无模型时打开系统设置「模型列表」。菜单内「管理模型…」仍进入配置页。
 - 左栏「添加服务器」保留，与设置页共用 `server:*`。
 
 弹窗为 Modal（约 920×640），左侧导航 + 右侧内容，无统一 footer，各页自行保存。
@@ -16,12 +16,12 @@
 |------|------|
 | 服务器配置 | 列表、新增/编辑/删除/测试连接；复用 `ServerFormModal` |
 | 模型列表 | 原 LLM CRUD + 激活；编辑时 API Key 留空表示不改 |
-| 外观 | 浅色 / 深色 / 跟随系统；字体大小控件禁用预留 |
+| 外观 | 浅色 / 深色 / 跟随系统；界面字体与终端字体 12–18px |
 | 规则配置 | 内置 + 自定义「风险确认 / 黑名单」；仅约束 AI/Playbook |
 
 ## 持久化（SQLite）
 
-- `app_settings`：`appearance.theme`（`light|dark|system`）、`appearance.fontSize`（占位）
+- `app_settings`：`appearance.theme`（`light|dark|system`）、`appearance.fontSize`（界面 12–18px，默认 14）、`appearance.terminalFontSize`（终端/代码 12–18px，默认 13）
 - `safety_policies`：`scope=global` 的 `rules_json`（`userRules` + `disabledConfirmIds`）
 
 IPC：`settings:get/set`、`settings:nativeTheme`、`safety:get/save`、`agent:confirm`。
@@ -30,7 +30,7 @@ IPC：`settings:get/set`、`settings:nativeTheme`、`safety:get/save`、`agent:c
 
 ## 外观
 
-`document.documentElement.dataset.theme` = `light|dark`。跟随系统时听 `nativeTheme.updated`。壳层颜色走 CSS 变量；xterm 随 resolved 主题切换。字体滑条可见但禁用。
+`document.documentElement.dataset.theme` = `light|dark`。跟随系统时听 `nativeTheme.updated`。壳层颜色走 CSS 变量 `--app-font-size` / `--term-font-size`；Ant Design `token.fontSize` 与 xterm `options.fontSize` 同步。字体滑条拖动即时预览，松手写入 SQLite。
 
 ## 规则与确认
 

@@ -7,6 +7,7 @@ import {
   CloudServerOutlined,
   RobotOutlined,
   SafetyCertificateOutlined,
+  SwapOutlined,
 } from '@ant-design/icons';
 import { useUIStore } from '../stores';
 import { SettingsTab } from '../types';
@@ -14,11 +15,13 @@ import ServersPane from './settings/ServersPane';
 import ModelsPane from './settings/ModelsPane';
 import AppearancePane from './settings/AppearancePane';
 import RulesPane from './settings/RulesPane';
+import TransferPane from './settings/TransferPane';
 
 const ITEMS = [
   { key: 'servers', icon: <CloudServerOutlined />, label: '服务器配置' },
   { key: 'models', icon: <RobotOutlined />, label: '模型列表' },
   { key: 'appearance', icon: <BgColorsOutlined />, label: '外观' },
+  { key: 'transfer', icon: <SwapOutlined />, label: '文件传输' },
   { key: 'rules', icon: <SafetyCertificateOutlined />, label: '规则配置' },
 ];
 
@@ -51,6 +54,7 @@ export default function SettingsModal() {
           {tab === 'servers' && <ServersPane />}
           {tab === 'models' && <ModelsPane />}
           {tab === 'appearance' && <AppearancePane />}
+          {tab === 'transfer' && <TransferPane />}
           {tab === 'rules' && <RulesPane />}
         </div>
       </div>

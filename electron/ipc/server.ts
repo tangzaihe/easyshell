@@ -6,6 +6,7 @@ import { DatabaseManager, ServerInput } from '../db/manager';
 import { SSHPool } from '../../src/ssh/manager';
 import { serverRecordToSSHConfig } from '../util';
 import { ensureServerProfile } from '../memory/profile-collector';
+import { editorFileCheck } from '../../src/ssh/editor-file';
 
 export function registerServerIpc(
   ipc: IpcMain,
@@ -47,6 +48,13 @@ export function registerServerIpc(
     }
   });
 
+  ipc.handle('server:fsIdentity', async (_e, name: string) => {
+    const rec = requireServer(db, name);
+    const conn = pool.acquire(serverRecordToSSHConfig(rec));
+    await conn.connect();
+    return conn.getFsIdentity();
+  });
+
   ipc.handle('server:listDir', async (_e, name: string, remotePath: string) => {
     const rec = requireServer(db, name);
     const conn = pool.acquire(serverRecordToSSHConfig(rec));
@@ -58,11 +66,15 @@ export function registerServerIpc(
     const rec = requireServer(db, name);
     const conn = pool.acquire(serverRecordToSSHConfig(rec));
     await conn.connect();
-    const content = await conn.readFile(remotePath);
-    if (content.length > 10 * 1024 * 1024) {
-      throw new Error('文件超过 10MB 限制,无法在编辑器中打开');
+    const st = await conn.stat(remotePath);
+    if (!st) throw new Error('文件不存在');
+    if (st.isDirectory) throw new Error('不能在编辑器中打开目录');
+    const maxBytes = db.getEditor().maxFileSizeMB * 1024 * 1024;
+    const block = editorFileCheck(remotePath, st.size, maxBytes);
+    if (block.blocked) {
+      throw new Error(block.message);
     }
-    return content;
+    return conn.readFile(remotePath);
   });
 
   ipc.handle(

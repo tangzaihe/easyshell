@@ -6,7 +6,7 @@ import { Button, App as AntApp } from 'antd';
 import { CaretRightOutlined, CloseOutlined, SaveOutlined } from '@ant-design/icons';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
-import { useEditorStore, useLLMStore, useServerStore, useUIStore } from '../stores';
+import { useAgentStore, useEditorStore, useLLMStore, useServerStore, useUIStore } from '../stores';
 
 const DARK_THEME = {
   background: '#1e1e1e',
@@ -38,10 +38,14 @@ export default function TerminalPanel() {
 
   const containerRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<Terminal | null>(null);
+  const fitRef = useRef<FitAddon | null>(null);
   const injectQueue = useEditorStore((s) => s.injectQueue);
   const shiftTerminalInject = useEditorStore((s) => s.shiftTerminalInject);
+  const pendingConfirm = useAgentStore((s) => s.pendingConfirm);
+  const waitingSudo = pendingConfirm?.kind === 'privilege';
   const [retryKey, setRetryKey] = useState(0);
   const resolvedDark = useUIStore((s) => s.resolvedDark);
+  const terminalFontSize = useUIStore((s) => s.terminalFontSize);
 
   const activeFile = files.find((f) => f.key === activeKey);
 
@@ -52,7 +56,7 @@ export default function TerminalPanel() {
 
     const term = new Terminal({
       cursorBlink: true,
-      fontSize: 13,
+      fontSize: useUIStore.getState().terminalFontSize,
       fontFamily: "'Cascadia Code', Consolas, 'Courier New', monospace",
       theme: resolvedDark ? DARK_THEME : LIGHT_THEME,
       scrollback: 5000,
@@ -62,6 +66,7 @@ export default function TerminalPanel() {
     term.open(containerRef.current!);
     fit.fit();
     termRef.current = term;
+    fitRef.current = fit;
 
     let disposed = false;
     setConnection(selected.id, { status: 'connecting' });
@@ -117,6 +122,7 @@ export default function TerminalPanel() {
       window.api.terminal.kill(selected.id);
       setConnection(selected.id, { status: 'idle' });
       termRef.current = null;
+      fitRef.current = null;
       term.dispose();
     };
   }, [selected?.id, activeKey, retryKey, setConnection]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -126,6 +132,21 @@ export default function TerminalPanel() {
       termRef.current.options.theme = resolvedDark ? DARK_THEME : LIGHT_THEME;
     }
   }, [resolvedDark]);
+
+  useEffect(() => {
+    const term = termRef.current;
+    const fit = fitRef.current;
+    if (!term || !fit) return;
+    term.options.fontSize = terminalFontSize;
+    try {
+      fit.fit();
+      if (selected) {
+        window.api.terminal.resize(selected.id, term.cols, term.rows);
+      }
+    } catch {
+      /* ignore */
+    }
+  }, [terminalFontSize, selected?.id]);
 
   useEffect(() => {
     if (!selected || activeKey) return;
@@ -214,6 +235,11 @@ export default function TerminalPanel() {
         </div>
       ) : selected ? (
         <>
+          {waitingSudo && (
+            <div className="conn-banner privilege">
+              Agent 需要 sudo。请在右侧点击「在终端执行」，然后在此输入密码（不会回传到对话）。
+            </div>
+          )}
           {conn?.status === 'connecting' && (
             <div className="conn-banner">正在连接 {selected.name}…</div>
           )}

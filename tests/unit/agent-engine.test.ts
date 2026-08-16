@@ -131,4 +131,59 @@ describe('AgentEngine (stub LLM)', () => {
     expect(ssh.execCalls.length).toBeGreaterThan(0);
     expect(result.toolCallLog[0].result.success).toBe(true);
   });
+
+  it('sudo 命令走 privilege handoff 而不是 SSH exec', async () => {
+    const stub = new StubLLM([
+      {
+        type: 'tools',
+        calls: [{ name: 'ssh_exec', args: { command: 'sudo kill 1' } }],
+      },
+      { type: 'text', content: '已在终端完成提权操作' },
+    ]);
+    const ssh = new MockSSHManager({ defaultStdout: 'nope' });
+    const engine = new AgentEngine(
+      TEST_LLM_CONFIG,
+      {
+        maxIterations: 5,
+        llm: stub,
+        tools: ['ssh_exec'],
+        onPrivilegeHandoff: async (req) => ({
+          action: 'run_in_terminal',
+          success: true,
+          exitCode: 0,
+          output: `done ${req.command}`,
+        }),
+      },
+      { sshManager: ssh },
+    );
+    const result = await engine.run('杀掉该进程');
+    expect(ssh.execCalls).toHaveLength(0);
+    expect(result.toolCallLog[0].result.success).toBe(true);
+    expect(result.response).toBe('已在终端完成提权操作');
+  });
+
+  it('onToolCall 带上 toolCallId 供会话落库', async () => {
+    const ids: string[] = [];
+    const stub = new StubLLM([
+      {
+        type: 'tools',
+        calls: [{ name: 'ssh_exec', args: { command: 'uname' }, id: 'tc_uname' }],
+      },
+      { type: 'text', content: 'ok' },
+    ]);
+    const engine = new AgentEngine(
+      TEST_LLM_CONFIG,
+      {
+        maxIterations: 5,
+        llm: stub,
+        tools: ['ssh_exec'],
+        onToolCall: (_t, _a, info) => {
+          if (info?.toolCallId) ids.push(info.toolCallId);
+        },
+      },
+      { sshManager: new MockSSHManager({ defaultStdout: 'Linux' }) },
+    );
+    await engine.run('看看系统');
+    expect(ids).toEqual(['tc_uname']);
+  });
 });

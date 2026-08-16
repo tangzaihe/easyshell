@@ -33,6 +33,13 @@ export interface AgentStartParams {
   sessionId?: string;
   serverId: number | null;
   input: string;
+  attachmentIds?: string[];
+}
+
+export interface TransferAttachment {
+  id: string;
+  name: string;
+  size: number;
 }
 
 export interface AgentEvent {
@@ -43,7 +50,10 @@ export interface AgentEvent {
     | 'message'
     | 'done'
     | 'error'
-    | 'confirm_required';
+    | 'confirm_required'
+    | 'privilege_required'
+    | 'transfer_progress'
+    | 'transfer_done';
   sessionId: string;
   iteration?: number;
   tool?: string;
@@ -55,6 +65,18 @@ export interface AgentEvent {
   requestId?: string;
   ruleId?: string;
   reason?: string;
+  command?: string;
+  serverId?: number | null;
+  source?: string;
+  transferId?: string;
+  kind?: 'upload' | 'download';
+  name?: string;
+  serverName?: string;
+  remotePath?: string;
+  localPath?: string;
+  transferred?: number;
+  total?: number;
+  status?: 'success' | 'error' | 'cancelled';
 }
 
 const api = {
@@ -66,6 +88,7 @@ const api = {
       ipcRenderer.invoke('server:update', name, data),
     delete: (name: string) => ipcRenderer.invoke('server:delete', name),
     test: (name: string) => ipcRenderer.invoke('server:test', name),
+    fsIdentity: (name: string) => ipcRenderer.invoke('server:fsIdentity', name),
     listDir: (name: string, remotePath: string) =>
       ipcRenderer.invoke('server:listDir', name, remotePath),
     readFile: (name: string, remotePath: string) =>
@@ -102,6 +125,20 @@ const api = {
   agent: {
     start: (params: AgentStartParams) => ipcRenderer.invoke('agent:start', params),
     abort: () => ipcRenderer.invoke('agent:abort'),
+    pickFiles: () =>
+      ipcRenderer.invoke('agent:pickFiles') as Promise<{
+        attachments: TransferAttachment[];
+        errors: string[];
+      }>,
+    stagePaths: (paths: string[]) =>
+      ipcRenderer.invoke('agent:stagePaths', paths) as Promise<{
+        attachments: TransferAttachment[];
+        errors: string[];
+      }>,
+    cancelTransfer: (transferId: string) =>
+      ipcRenderer.invoke('agent:cancelTransfer', transferId) as Promise<{ ok: boolean }>,
+    openPath: (localPath: string) => ipcRenderer.invoke('agent:openPath', localPath),
+    revealPath: (localPath: string) => ipcRenderer.invoke('agent:revealPath', localPath),
     onEvent: (cb: (event: AgentEvent) => void) => {
       const listener = (_e: IpcRendererEvent, event: AgentEvent) => cb(event);
       ipcRenderer.on('agent:event', listener);
@@ -111,8 +148,10 @@ const api = {
     sessions: () => ipcRenderer.invoke('agent:sessions'),
     deleteSession: (sessionId: string) =>
       ipcRenderer.invoke('agent:deleteSession', sessionId),
-    confirm: (payload: { requestId: string; action: 'approve' | 'deny' }) =>
-      ipcRenderer.invoke('agent:confirm', payload),
+    confirm: (payload: {
+      requestId: string;
+      action: 'approve' | 'deny' | 'run_in_terminal' | 'skip';
+    }) => ipcRenderer.invoke('agent:confirm', payload),
   },
   llm: {
     list: () => ipcRenderer.invoke('llm:list'),
@@ -125,8 +164,25 @@ const api = {
   },
   settings: {
     get: () => ipcRenderer.invoke('settings:get'),
-    set: (patch: { theme?: 'light' | 'dark' | 'system'; fontSize?: number }) =>
-      ipcRenderer.invoke('settings:set', patch),
+    set: (patch: {
+      appearance?: {
+        theme?: 'light' | 'dark' | 'system';
+        fontSize?: number;
+        terminalFontSize?: number;
+      };
+      transfer?: {
+        downloadRoot?: string;
+        maxFileSizeMB?: number;
+        allowedExtensions?: string[];
+      };
+      editor?: {
+        maxFileSizeMB?: number;
+      };
+    }) => ipcRenderer.invoke('settings:set', patch),
+    pickDirectory: () =>
+      ipcRenderer.invoke('settings:pickDirectory') as Promise<
+        { canceled: true } | { canceled: false; path: string }
+      >,
     nativeTheme: () => ipcRenderer.invoke('settings:nativeTheme'),
     onNativeTheme: (cb: (shouldUseDarkColors: boolean) => void) => {
       const listener = (_e: IpcRendererEvent, dark: boolean) => cb(dark);

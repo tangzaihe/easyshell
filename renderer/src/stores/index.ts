@@ -5,7 +5,6 @@ import { create } from 'zustand';
 import {
   AgentEvent,
   AgentSession,
-  AppearanceSettings,
   LLMConfigRecord,
   MessageRecord,
   PendingConfirm,
@@ -71,12 +70,18 @@ interface LLMState {
   configs: LLMConfigRecord[];
   active: LLMConfigRecord | null;
   fetchConfigs: () => Promise<void>;
+  activate: (id: number) => Promise<void>;
 }
 
 export const useLLMStore = create<LLMState>((set) => ({
   configs: [],
   active: null,
   fetchConfigs: async () => {
+    const configs = await window.api.llm.list();
+    set({ configs, active: configs.find((c) => c.isActive) ?? null });
+  },
+  activate: async (id) => {
+    await window.api.llm.activate(id);
     const configs = await window.api.llm.list();
     set({ configs, active: configs.find((c) => c.isActive) ?? null });
   },
@@ -96,7 +101,12 @@ interface AgentState {
   fetchSessions: () => Promise<void>;
   selectSession: (id: string | null) => Promise<void>;
   newSession: () => void;
-  send: (serverId: number | null, input: string) => Promise<void>;
+  send: (
+    serverId: number | null,
+    input: string,
+    attachmentIds?: string[],
+    displayContent?: string,
+  ) => Promise<void>;
   abort: () => Promise<void>;
   removeSession: (id: string) => Promise<void>;
 }
@@ -135,18 +145,42 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     });
   },
 
-  send: async (serverId, input) => {
+  send: async (serverId, input, attachmentIds, displayContent) => {
     if (get().streaming) return;
-    set({ streaming: true, thinking: false, replyText: '', toolCalls: [], pendingConfirm: null });
+    const optimisticId = -Date.now();
+    const optimistic: MessageRecord = {
+      id: optimisticId,
+      sessionId: get().currentSessionId ?? '',
+      role: 'user',
+      content: displayContent ?? input,
+      createdAt: new Date().toISOString(),
+    };
+    set({
+      streaming: true,
+      thinking: false,
+      replyText: '',
+      toolCalls: [],
+      pendingConfirm: null,
+      messages: [...get().messages, optimistic],
+    });
     try {
       const { sessionId } = await window.api.agent.start({
-        sessionId: get().currentSessionId ?? undefined,
+        sessionId: get().currentSessionId || undefined,
         serverId,
         input,
+        attachmentIds,
       });
-      set({ currentSessionId: sessionId });
+      set((s) => ({
+        currentSessionId: sessionId,
+        messages: s.messages.map((m) =>
+          m.id === optimisticId ? { ...m, sessionId } : m,
+        ),
+      }));
     } catch (err) {
-      set({ streaming: false });
+      set((s) => ({
+        streaming: false,
+        messages: s.messages.filter((m) => m.id !== optimisticId),
+      }));
       throw err;
     }
   },
@@ -172,75 +206,6 @@ export const useAgentStore = create<AgentState>((set, get) => ({
   },
 }));
 
-/* 订阅 Agent 流式事件,更新实时状态 */
-window.api?.agent?.onEvent((event: AgentEvent) => {
-  const state = useAgentStore.getState();
-  if (state.currentSessionId && event.sessionId !== state.currentSessionId) return;
-
-  switch (event.type) {
-    case 'thinking':
-      useAgentStore.setState({ thinking: true });
-      break;
-    case 'tool_call':
-      useAgentStore.setState((s) => ({
-        toolCalls: [
-          ...s.toolCalls,
-          { tool: event.tool ?? 'unknown', args: event.args ?? {} },
-        ],
-      }));
-      break;
-    case 'tool_result':
-      useAgentStore.setState((s) => {
-        const toolCalls = s.toolCalls.map((tc, i) =>
-          i === s.toolCalls.length - 1
-            ? { ...tc, result: event.result, durationMs: event.durationMs }
-            : tc,
-        );
-        return { toolCalls, pendingConfirm: null };
-      });
-      break;
-    case 'confirm_required':
-      useAgentStore.setState({
-        thinking: false,
-        pendingConfirm: {
-          requestId: event.requestId ?? '',
-          tool: event.tool ?? 'unknown',
-          args: event.args ?? {},
-          ruleId: event.ruleId ?? '',
-          reason: event.reason ?? '高危操作，需要确认',
-        },
-      });
-      break;
-    case 'message':
-      useAgentStore.setState({ replyText: event.content ?? '', thinking: false });
-      break;
-    case 'done':
-      useAgentStore.setState({
-        streaming: false,
-        thinking: false,
-        replyText: '',
-        toolCalls: [],
-        pendingConfirm: null,
-      });
-      useAgentStore.getState().fetchSessions();
-      if (useAgentStore.getState().currentSessionId) {
-        useAgentStore
-          .getState()
-          .selectSession(useAgentStore.getState().currentSessionId!);
-      }
-      break;
-    case 'error':
-      useAgentStore.setState({
-        streaming: false,
-        thinking: false,
-        replyText: '',
-        toolCalls: [],
-        pendingConfirm: null,
-      });
-      break;
-  }
-});
-
 /* ---------------- UI ---------------- */
 
 interface UIState {
@@ -253,8 +218,13 @@ interface UIState {
   themePreference: ThemePreference;
   resolvedDark: boolean;
   fontSize: number;
+  terminalFontSize: number;
+  editorMaxFileSizeMB: number;
   hydrateAppearance: () => Promise<void>;
   setThemePreference: (theme: ThemePreference) => Promise<void>;
+  setFontSize: (fontSize: number, persist?: boolean) => Promise<void>;
+  setTerminalFontSize: (terminalFontSize: number, persist?: boolean) => Promise<void>;
+  setEditorMaxFileSizeMB: (maxFileSizeMB: number) => Promise<void>;
 }
 
 export const useUIStore = create<UIState>((set, get) => ({
@@ -268,24 +238,57 @@ export const useUIStore = create<UIState>((set, get) => ({
   themePreference: 'dark',
   resolvedDark: true,
   fontSize: 14,
+  terminalFontSize: 13,
+  editorMaxFileSizeMB: 10,
   hydrateAppearance: async () => {
     if (!window.api?.settings) return;
-    const appearance: AppearanceSettings = await window.api.settings.get();
+    const settings = await window.api.settings.get();
+    const appearance = settings.appearance;
     const native = await window.api.settings.nativeTheme();
     const resolvedDark =
       appearance.theme === 'system' ? native.shouldUseDarkColors : appearance.theme === 'dark';
     set({
       themePreference: appearance.theme,
       fontSize: appearance.fontSize,
+      terminalFontSize: appearance.terminalFontSize,
+      editorMaxFileSizeMB: settings.editor?.maxFileSizeMB ?? 10,
       resolvedDark,
     });
   },
   setThemePreference: async (theme) => {
-    const appearance = await window.api.settings.set({ theme });
+    const settings = await window.api.settings.set({ appearance: { theme } });
+    const appearance = settings.appearance;
     const native = await window.api.settings.nativeTheme();
     const resolvedDark =
       appearance.theme === 'system' ? native.shouldUseDarkColors : appearance.theme === 'dark';
-    set({ themePreference: appearance.theme, resolvedDark, fontSize: appearance.fontSize });
+    set({
+      themePreference: appearance.theme,
+      resolvedDark,
+      fontSize: appearance.fontSize,
+      terminalFontSize: appearance.terminalFontSize,
+    });
+  },
+  setFontSize: async (fontSize, persist = true) => {
+    set({ fontSize });
+    if (!persist || !window.api?.settings) return;
+    const settings = await window.api.settings.set({ appearance: { fontSize } });
+    const appearance = settings.appearance;
+    set({ fontSize: appearance.fontSize, terminalFontSize: appearance.terminalFontSize });
+  },
+  setTerminalFontSize: async (terminalFontSize, persist = true) => {
+    set({ terminalFontSize });
+    if (!persist || !window.api?.settings) return;
+    const settings = await window.api.settings.set({ appearance: { terminalFontSize } });
+    const appearance = settings.appearance;
+    set({ fontSize: appearance.fontSize, terminalFontSize: appearance.terminalFontSize });
+  },
+  setEditorMaxFileSizeMB: async (maxFileSizeMB) => {
+    if (!window.api?.settings) {
+      set({ editorMaxFileSizeMB: maxFileSizeMB });
+      return;
+    }
+    const settings = await window.api.settings.set({ editor: { maxFileSizeMB } });
+    set({ editorMaxFileSizeMB: settings.editor.maxFileSizeMB });
   },
 }));
 
@@ -389,3 +392,204 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     return next;
   },
 }));
+
+/* ---------------- 文件传输托盘 ---------------- */
+
+export type TransferStatus = 'progress' | 'success' | 'error' | 'cancelled';
+
+export interface TransferItem {
+  id: string;
+  kind: 'upload' | 'download';
+  name: string;
+  serverName?: string;
+  remotePath?: string;
+  localPath?: string;
+  transferred: number;
+  total: number;
+  status: TransferStatus;
+  error?: string;
+  startedAt: number;
+  updatedAt: number;
+  seen: boolean;
+}
+
+interface TransferState {
+  items: TransferItem[];
+  panelOpen: boolean;
+  setPanelOpen: (open: boolean) => void;
+  applyEvent: (event: AgentEvent) => void;
+  markSeen: () => void;
+}
+
+const LARGE_FILE_BYTES = 8 * 1024 * 1024;
+
+export function transferShowsPercent(item: TransferItem, now = Date.now()): boolean {
+  return item.total >= LARGE_FILE_BYTES || now - item.startedAt > 1000;
+}
+
+export const useTransferStore = create<TransferState>((set, get) => ({
+  items: [],
+  panelOpen: false,
+  setPanelOpen: (open) => {
+    set({ panelOpen: open });
+    if (open) get().markSeen();
+  },
+  markSeen: () =>
+    set((s) => ({
+      items: s.items.map((it) => (it.status === 'progress' ? it : { ...it, seen: true })),
+    })),
+  applyEvent: (event) => {
+    if (event.type === 'transfer_progress') {
+      const id = event.transferId ?? '';
+      if (!id) return;
+      set((s) => {
+        const existing = s.items.find((it) => it.id === id);
+        const next: TransferItem = {
+          id,
+          kind: event.kind ?? existing?.kind ?? 'download',
+          name: event.name ?? existing?.name ?? '文件',
+          serverName: event.serverName ?? existing?.serverName,
+          remotePath: event.remotePath ?? existing?.remotePath,
+          localPath: event.localPath ?? existing?.localPath,
+          transferred: event.transferred ?? existing?.transferred ?? 0,
+          total: event.total ?? existing?.total ?? 0,
+          status: 'progress',
+          startedAt: existing?.startedAt ?? Date.now(),
+          updatedAt: Date.now(),
+          seen: false,
+        };
+        const items = existing
+          ? s.items.map((it) => (it.id === id ? next : it))
+          : [next, ...s.items].slice(0, 30);
+        return { items };
+      });
+      return;
+    }
+    if (event.type === 'transfer_done') {
+      const id = event.transferId ?? '';
+      if (!id) return;
+      set((s) => ({
+        items: s.items.map((it) =>
+          it.id === id
+            ? {
+                ...it,
+                status: (event.status as TransferStatus) || 'success',
+                error: event.error,
+                localPath: event.localPath ?? it.localPath,
+                seen: false,
+                updatedAt: Date.now(),
+                transferred: event.status === 'success' ? Math.max(it.transferred, it.total) : it.transferred,
+              }
+            : it,
+        ),
+      }));
+    }
+  },
+}));
+
+/* 订阅 Agent 流式事件,更新实时状态 */
+window.api?.agent?.onEvent((event: AgentEvent) => {
+  if (event.type === 'transfer_progress' || event.type === 'transfer_done') {
+    useTransferStore.getState().applyEvent(event);
+    return;
+  }
+
+  const state = useAgentStore.getState();
+  if (state.currentSessionId && event.sessionId !== state.currentSessionId) return;
+
+  switch (event.type) {
+    case 'thinking':
+      useAgentStore.setState({ thinking: true });
+      break;
+    case 'tool_call':
+      useAgentStore.setState((s) => ({
+        toolCalls: [
+          ...s.toolCalls,
+          { tool: event.tool ?? 'unknown', args: event.args ?? {} },
+        ],
+      }));
+      break;
+    case 'tool_result':
+      useAgentStore.setState((s) => {
+        const toolCalls = s.toolCalls.map((tc, i) =>
+          i === s.toolCalls.length - 1
+            ? { ...tc, result: event.result, durationMs: event.durationMs }
+            : tc,
+        );
+        return { toolCalls, pendingConfirm: null };
+      });
+      break;
+    case 'confirm_required':
+      useAgentStore.setState({
+        thinking: false,
+        pendingConfirm: {
+          kind: 'confirm',
+          requestId: event.requestId ?? '',
+          tool: event.tool ?? 'unknown',
+          args: event.args ?? {},
+          ruleId: event.ruleId ?? '',
+          reason: event.reason ?? '高危操作，需要确认',
+        },
+      });
+      break;
+    case 'privilege_required':
+      if (event.serverId != null) {
+        useServerStore.getState().selectServer(event.serverId);
+      }
+      useEditorStore.getState().setActiveKey(null);
+      useAgentStore.setState({
+        thinking: false,
+        pendingConfirm: {
+          kind: 'privilege',
+          requestId: event.requestId ?? '',
+          tool: event.tool ?? 'unknown',
+          args: event.args ?? {},
+          ruleId: event.ruleId ?? 'privilege',
+          reason: event.reason ?? '需要 sudo 授权',
+          command: event.command,
+          serverId: event.serverId,
+          source: event.source,
+        },
+      });
+      break;
+    case 'message':
+      useAgentStore.setState({ replyText: event.content ?? '', thinking: false });
+      break;
+    case 'done': {
+      const sid = event.sessionId;
+      void (async () => {
+        try {
+          const messages = await window.api.agent.history(sid);
+          if (useAgentStore.getState().currentSessionId !== sid) return;
+          useAgentStore.setState({
+            streaming: false,
+            thinking: false,
+            pendingConfirm: null,
+            messages,
+            replyText: '',
+            toolCalls: [],
+          });
+          void useAgentStore.getState().fetchSessions();
+        } catch {
+          useAgentStore.setState({
+            streaming: false,
+            thinking: false,
+            pendingConfirm: null,
+            replyText: '',
+            toolCalls: [],
+          });
+        }
+      })();
+      break;
+    }
+    case 'error':
+      useAgentStore.setState({
+        streaming: false,
+        thinking: false,
+        replyText: '',
+        toolCalls: [],
+        pendingConfirm: null,
+      });
+      break;
+  }
+});

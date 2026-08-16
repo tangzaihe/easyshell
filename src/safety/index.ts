@@ -22,6 +22,26 @@ export {
 } from './gate';
 export { CONFIRM_TIMEOUT_MS, waitForConfirm } from './confirm-wait';
 export {
+  detectPrivilegeNeed,
+  extractToolCommand,
+  formatPrivilegeUnavailable,
+  isNonInteractiveSudo,
+  isPrivilegeFailure,
+  needsInteractiveSudo,
+  parsePrivilegeMarker,
+  privilegeMarkerId,
+  privilegeNeedFromFailure,
+  privilegeResultToToolResult,
+  toInteractiveSudoCommand,
+  waitForPrivilege,
+  wrapPrivilegeCommand,
+  PRIVILEGE_MARKER_PREFIX,
+  PRIVILEGE_RUN_TIMEOUT_MS,
+  PRIVILEGE_TOTAL_TIMEOUT_MS,
+  PRIVILEGE_USER_TIMEOUT_MS,
+} from './privilege';
+export type { PrivilegeNeed } from './privilege';
+export {
   applySafetyPolicyState,
   resetSafetyPolicyState,
   parseSafetyPolicyJson,

@@ -194,4 +194,32 @@ describe('tools + registry (mock SSH)', () => {
     expect(fs.readFileSync(path.join(dir, 'error.log'), 'utf8')).toBe('hello-log');
     fs.rmSync(dir, { recursive: true, force: true });
   });
+
+  it('ssh_write_file 权限不足时交出可见的多行 sudo tee，不拍扁', async () => {
+    const ssh = new MockSSHManager({
+      writeError: new Error('Permission denied'),
+    });
+    let handed = '';
+    const r = await toolRegistry.execute(
+      'ssh_write_file',
+      {
+        path: '/data/1pannel/1panel/apps/mysql/mysql8/conf/my.cnf',
+        content: '[mysqld]\n!includedir /etc/mysql/conf.d/\n',
+      },
+      {
+        sshManager: ssh,
+        onPrivilegeHandoff: async (req) => {
+          handed = req.command;
+          expect(req.stageWrite?.destPath).toContain('my.cnf');
+          expect(req.stageWrite?.content).toContain('!includedir');
+          return { action: 'skip' };
+        },
+      },
+    );
+    expect(handed).toContain('\n');
+    expect(handed).toContain('!includedir /etc/mysql/conf.d/');
+    expect(handed).not.toMatch(/<<'EASYSHELL_EOF' \[mysqld\]/);
+    expect(r.success).toBe(false);
+    expect(r.error).toMatch(/跳过/);
+  });
 });

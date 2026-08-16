@@ -5,7 +5,7 @@
 import { BrowserWindow, dialog, IpcMain, OpenDialogOptions, shell } from 'electron';
 import { DatabaseManager } from '../db/manager';
 import { SSHPool } from '../../src/ssh/manager';
-import { AgentEngine } from '../../src/agent/engine';
+import { AgentEngine, AGENT_ABORT_MESSAGE, isAgentAbortError } from '../../src/agent/engine';
 import { ContextCompressor } from '../context/compressor';
 import { registerBuiltinTools } from '../../src/tools/builtin';
 import {
@@ -20,8 +20,18 @@ import { toUserErrorMessage } from '../../src/errors/user-message';
 import { serverRecordToProfile, serverRecordToSSHConfig } from '../util';
 import { shouldArchiveOps, summarizeOpsEvent } from '../memory/ops-summarizer';
 import { ensureServerProfile, upsertProfileFromSysInfo } from '../memory/profile-collector';
-import { runPrivilegedInTerminal } from './privilege-runner';
-import { buildToolStepEnvelope, toolContentForLlm } from '../../src/chat/tool-timeline';
+import { abortPrivilegeRun, runPrivilegedInTerminal } from './privilege-runner';
+import {
+  buildToolStepEnvelope,
+  serializeAssistantToolCalls,
+  parseStoredAssistantToolPayload,
+  toolContentForLlm,
+} from '../../src/chat/tool-timeline';
+import {
+  ABORTED_TOOL_CONTENT,
+  findMissingToolResults,
+  repairToolCallHistory,
+} from '../../src/chat/repair-history';
 import { composeUserInput } from '../../src/transfer/attachments';
 import { MAX_ATTACHMENTS } from '../../src/transfer/limits';
 import { TransferBroker } from '../transfer/broker';
@@ -44,11 +54,14 @@ export interface AgentEvent {
     | 'message'
     | 'done'
     | 'error'
+    | 'aborted'
     | 'confirm_required'
     | 'privilege_required'
     | 'transfer_progress'
     | 'transfer_done';
   sessionId: string;
+  /** 本轮对话 id；渲染进程用它丢弃上一轮迟到的 done/aborted，避免把新消息刷掉 */
+  runId?: number;
   iteration?: number;
   tool?: string;
   args?: Record<string, unknown>;
@@ -80,6 +93,9 @@ export function registerAgentIpc(
   pool: SSHPool,
 ): void {
   let currentEngine: AgentEngine | null = null;
+  let liveRunId = 0;
+  let activeSessionId: string | null = null;
+  let currentRunPromise: Promise<void> | null = null;
   const pendingConfirms = new Map<string, (action: ConfirmAction) => void>();
   const pendingPrivileges = new Map<string, (action: PrivilegeAction) => void>();
 
@@ -116,6 +132,35 @@ export function registerAgentIpc(
   const sendEvent = (event: AgentEvent) => {
     const win = getWindow();
     if (win && !win.isDestroyed()) win.webContents.send('agent:event', event);
+  };
+
+  const isLive = (runId: number) => runId === liveRunId;
+
+  const sealIncompleteToolCalls = (sessionId: string) => {
+    const history = db.listMessages(sessionId).map(toAgentMessage);
+    const missing = findMissingToolResults(history);
+    for (const m of missing) {
+      db.insertMessage({
+        sessionId,
+        role: 'tool',
+        toolCallId: m.toolCallId,
+        content: buildToolStepEnvelope({
+          tool: m.toolName,
+          args: {},
+          result: { success: false, error: ABORTED_TOOL_CONTENT },
+        }),
+      });
+    }
+  };
+
+  const abortCurrentRun = () => {
+    liveRunId += 1;
+    currentEngine?.abort();
+    abortPrivilegeRun();
+    denyAllConfirms();
+    denyAllPrivileges();
+    broker.cancelAll();
+    currentEngine = null;
   };
 
   const broker = new TransferBroker({
@@ -176,6 +221,11 @@ export function registerAgentIpc(
   });
 
   ipc.handle('agent:start', async (_e, params: AgentStartParams) => {
+    if (currentRunPromise) {
+      abortCurrentRun();
+      await currentRunPromise.catch(() => undefined);
+    }
+
     const server = params.serverId ? db.getServerById(params.serverId) : undefined;
 
     // 1. 会话管理(无 sessionId 则创建新会话)
@@ -196,8 +246,9 @@ export function registerAgentIpc(
       void ensureServerProfile(db, server.id, sshManager);
     }
 
-    // 4. 历史压缩 + 服务器记忆
-    const rawHistory = db.listMessages(sessionId).map(toAgentMessage);
+    // 4. 历史压缩 + 服务器记忆（先补齐断裂的 tool_calls，避免把残命令再发给模型）
+    sealIncompleteToolCalls(sessionId);
+    const rawHistory = repairToolCallHistory(db.listMessages(sessionId).map(toAgentMessage));
     const compressor = new ContextCompressor();
     const compressed = compressor.compress(rawHistory);
     const knowledge = server ? db.getKnowledgeSummary(server.id) : undefined;
@@ -209,34 +260,32 @@ export function registerAgentIpc(
     const userText = composeUserInput(params.input, attachments);
     broker.setContext(sessionId, server?.name ?? 'server');
 
+    const runId = ++liveRunId;
+    activeSessionId = sessionId;
+
     // 5. 引擎
     const engine = new AgentEngine(
       llmConfig,
       {
         maxIterations: 10,
         tools: undefined,
-        onThinking: (iteration) =>
-          sendEvent({ type: 'thinking', sessionId: sessionId!, iteration }),
+        onThinking: (iteration) => {
+          if (!isLive(runId)) return;
+          sendEvent({ type: 'thinking', sessionId: sessionId!, runId, iteration });
+        },
         onToolCall: (tool, args, info) => {
-          sendEvent({ type: 'tool_call', sessionId: sessionId!, tool, args });
           if (info && info.batch[0]?.id === info.toolCallId) {
             db.insertMessage({
               sessionId: sessionId!,
               role: 'assistant',
               content: null,
-              toolCalls: JSON.stringify(info.batch),
+              toolCalls: serializeAssistantToolCalls(info.batch, info.reasoningContent),
             });
           }
+          if (!isLive(runId)) return;
+          sendEvent({ type: 'tool_call', sessionId: sessionId!, runId, tool, args });
         },
         onToolResult: (tool, result, args, durationMs, info) => {
-          sendEvent({
-            type: 'tool_result',
-            sessionId: sessionId!,
-            tool,
-            args,
-            result: { success: result.success, output: result.output, error: result.error },
-            durationMs,
-          });
           db.insertMessage({
             sessionId: sessionId!,
             role: 'tool',
@@ -266,15 +315,28 @@ export function registerAgentIpc(
               db.cleanOldOpsLogs(server.id, 30);
             }
           }
+          if (!isLive(runId)) return;
+          sendEvent({
+            type: 'tool_result',
+            sessionId: sessionId!,
+            runId,
+            tool,
+            args,
+            result: { success: result.success, output: result.output, error: result.error },
+            durationMs,
+          });
         },
         onAssistantMessage: (content) => {
-          sendEvent({ type: 'message', sessionId: sessionId!, content });
           db.insertMessage({ sessionId: sessionId!, role: 'assistant', content });
+          if (!isLive(runId)) return;
+          sendEvent({ type: 'message', sessionId: sessionId!, runId, content });
         },
         onConfirmRequired: (req: ConfirmRequest) => {
+          if (!isLive(runId)) return Promise.resolve('deny' as const);
           sendEvent({
             type: 'confirm_required',
             sessionId: sessionId!,
+            runId,
             requestId: req.id,
             tool: req.tool,
             args: req.args,
@@ -286,18 +348,21 @@ export function registerAgentIpc(
           });
         },
         onPrivilegeHandoff: async (req) => {
-          sendEvent({
-            type: 'privilege_required',
-            sessionId: sessionId!,
-            requestId: req.id,
-            tool: req.tool,
-            args: { command: req.command },
-            command: req.command,
-            reason: req.reason,
-            ruleId: req.source,
-            source: req.source,
-            serverId: server?.id ?? null,
-          });
+          if (isLive(runId)) {
+            sendEvent({
+              type: 'privilege_required',
+              sessionId: sessionId!,
+              runId,
+              requestId: req.id,
+              tool: req.tool,
+              args: { command: req.command },
+              command: req.command,
+              reason: req.reason,
+              ruleId: req.source,
+              source: req.source,
+              serverId: server?.id ?? null,
+            });
+          }
           const action = await new Promise<PrivilegeAction>((resolve) => {
             const timer = setTimeout(() => {
               if (!pendingPrivileges.has(req.id)) return;
@@ -323,6 +388,9 @@ export function registerAgentIpc(
             serverId: server.id,
             command: req.command,
             requestId: req.id,
+            signal: currentEngine?.getAbortSignal(),
+            sshManager,
+            stageWrite: req.stageWrite,
           });
         },
       },
@@ -335,30 +403,48 @@ export function registerAgentIpc(
     db.insertMessage({ sessionId, role: 'user', content: userText });
 
     // 6. 异步执行,事件流式推送
-    engine
+    const tracked = engine
       .run(userText, compressed.messages, joinKnowledge(compressed.summary, knowledge))
-      .then(() => sendEvent({ type: 'done', sessionId }))
-      .catch((err) =>
+      .then(() => {
+        if (!isLive(runId)) return;
+        sendEvent({ type: 'done', sessionId, runId });
+      })
+      .catch((err: unknown) => {
+        if (!isLive(runId)) return;
+        if (isAgentAbortError(err) || (err instanceof Error && err.message === AGENT_ABORT_MESSAGE)) {
+          sendEvent({ type: 'aborted', sessionId, runId });
+          return;
+        }
         sendEvent({
           type: 'error',
           sessionId,
+          runId,
           error: toUserErrorMessage(err, 'llm'),
-        }),
-      )
+        });
+      })
       .finally(() => {
         denyAllConfirms();
         denyAllPrivileges();
         if (currentEngine === engine) currentEngine = null;
       });
+    currentRunPromise = tracked;
+    void tracked.finally(() => {
+      if (currentRunPromise === tracked) currentRunPromise = null;
+    });
 
-    return { sessionId };
+    return { sessionId, runId };
   });
 
-  ipc.handle('agent:abort', () => {
-    currentEngine?.abort();
-    denyAllConfirms();
-    denyAllPrivileges();
-    broker.cancelAll();
+  ipc.handle('agent:abort', async () => {
+    const sessionId = activeSessionId;
+    const abortedRunId = liveRunId;
+    const pending = currentRunPromise;
+    abortCurrentRun();
+    if (pending) await pending.catch(() => undefined);
+    if (sessionId) sealIncompleteToolCalls(sessionId);
+    if (sessionId) {
+      sendEvent({ type: 'aborted', sessionId, runId: abortedRunId });
+    }
     return { ok: true };
   });
 
@@ -418,18 +504,16 @@ function toAgentMessage(m: {
   toolCallId?: string;
   toolCalls?: string | null;
 }): AgentMessage {
+  const payload = parseStoredAssistantToolPayload(m.toolCalls);
   const msg: AgentMessage = {
     role: m.role as AgentMessage['role'],
     content: m.role === 'tool' ? toolContentForLlm(m.content) : (m.content ?? null),
   };
   if (m.role === 'tool') msg.toolCallId = m.toolCallId;
   if (m.toolCallId) msg.toolCallId = m.toolCallId;
-  if (m.toolCalls) {
-    try {
-      msg.toolCalls = JSON.parse(m.toolCalls);
-    } catch {
-      /* ignore */
-    }
+  if (payload.calls.length > 0) {
+    msg.toolCalls = payload.calls;
+    if (payload.reasoningContent) msg.reasoningContent = payload.reasoningContent;
   }
   return msg;
 }

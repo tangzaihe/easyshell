@@ -118,6 +118,10 @@ interface AgentState {
   toolCalls: ToolCallEvent[];
   pendingConfirm: PendingConfirm | null;
   lastError: string | null;
+  /** 当前轮次；迟到的 aborted/done 若 runId 不匹配则丢弃，避免把新对话刷掉 */
+  activeRunId: number | null;
+  /** 每次 send/abort 递增，用于丢弃进行中的 history 回填 */
+  turnGen: number;
   fetchSessions: () => Promise<void>;
   selectSession: (id: string | null) => Promise<void>;
   newSession: () => void;
@@ -141,6 +145,8 @@ export const useAgentStore = create<AgentState>((set, get) => ({
   toolCalls: [],
   pendingConfirm: null,
   lastError: null,
+  activeRunId: null,
+  turnGen: 0,
 
   fetchSessions: async () => {
     const sessions = await window.api.agent.sessions();
@@ -148,7 +154,16 @@ export const useAgentStore = create<AgentState>((set, get) => ({
   },
 
   selectSession: async (id) => {
-    set({ currentSessionId: id, messages: [], replyText: '', toolCalls: [], thinking: false, pendingConfirm: null, lastError: null });
+    set({
+      currentSessionId: id,
+      messages: [],
+      replyText: '',
+      toolCalls: [],
+      thinking: false,
+      pendingConfirm: null,
+      lastError: null,
+      activeRunId: null,
+    });
     if (!id) return;
     const messages = await window.api.agent.history(id);
     set({ messages });
@@ -164,10 +179,12 @@ export const useAgentStore = create<AgentState>((set, get) => ({
       streaming: false,
       pendingConfirm: null,
       lastError: null,
+      activeRunId: null,
     });
   },
 
   send: async (serverId, input, attachmentIds, displayContent) => {
+    // 进行中不要 abort 再发：上一轮迟到的 aborted 会把新 user 消息刷掉，表现为「问两次才回复」。
     if (get().streaming) return;
     const optimisticId = -Date.now();
     const optimistic: MessageRecord = {
@@ -177,6 +194,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
       content: displayContent ?? input,
       createdAt: new Date().toISOString(),
     };
+    const turnGen = get().turnGen + 1;
     set({
       streaming: true,
       thinking: false,
@@ -184,25 +202,31 @@ export const useAgentStore = create<AgentState>((set, get) => ({
       toolCalls: [],
       pendingConfirm: null,
       lastError: null,
+      activeRunId: null,
+      turnGen,
       messages: [...get().messages, optimistic],
     });
     try {
-      const { sessionId } = await window.api.agent.start({
+      const { sessionId, runId } = await window.api.agent.start({
         sessionId: get().currentSessionId || undefined,
         serverId,
         input,
         attachmentIds,
       });
+      if (get().turnGen !== turnGen) return;
       set((s) => ({
         currentSessionId: sessionId,
+        activeRunId: runId,
         messages: s.messages.map((m) =>
           m.id === optimisticId ? { ...m, sessionId } : m,
         ),
       }));
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
+      if (get().turnGen !== turnGen) return;
       set((s) => ({
         streaming: false,
+        activeRunId: null,
         lastError: msg,
         messages: s.messages.filter((m) => m.id !== optimisticId),
       }));
@@ -211,8 +235,14 @@ export const useAgentStore = create<AgentState>((set, get) => ({
   },
 
   abort: async () => {
+    const turnGen = get().turnGen + 1;
+    set({
+      streaming: false,
+      thinking: false,
+      pendingConfirm: null,
+      turnGen,
+    });
     await window.api.agent.abort();
-    set({ streaming: false, thinking: false, pendingConfirm: null });
   },
 
   removeSession: async (id) => {
@@ -228,6 +258,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
       streaming: false,
       pendingConfirm: null,
       lastError: null,
+      activeRunId: null,
     });
   },
 }));
@@ -513,6 +544,17 @@ export const useTransferStore = create<TransferState>((set, get) => ({
   },
 }));
 
+function isCurrentAgentRun(event: AgentEvent): boolean {
+  const s = useAgentStore.getState();
+  if (s.currentSessionId && event.sessionId !== s.currentSessionId) return false;
+  if (event.runId == null) return !s.streaming;
+  if (s.activeRunId == null) {
+    // start() 尚未回写 runId 时，只接受停止后的 aborted，避免认领上一轮事件
+    return event.type === 'aborted' && !s.streaming;
+  }
+  return s.activeRunId === event.runId;
+}
+
 /* 订阅 Agent 流式事件,更新实时状态 */
 window.api?.agent?.onEvent((event: AgentEvent) => {
   if (event.type === 'transfer_progress' || event.type === 'transfer_done') {
@@ -520,8 +562,7 @@ window.api?.agent?.onEvent((event: AgentEvent) => {
     return;
   }
 
-  const state = useAgentStore.getState();
-  if (state.currentSessionId && event.sessionId !== state.currentSessionId) return;
+  if (!isCurrentAgentRun(event)) return;
 
   switch (event.type) {
     case 'thinking':
@@ -578,15 +619,17 @@ window.api?.agent?.onEvent((event: AgentEvent) => {
         },
       });
       break;
-    case 'message':
-      useAgentStore.setState({ replyText: event.content ?? '', thinking: false });
-      break;
     case 'done': {
       const sid = event.sessionId;
+      const runId = event.runId;
+      const turnGen = useAgentStore.getState().turnGen;
       void (async () => {
         try {
           const messages = await window.api.agent.history(sid);
-          if (useAgentStore.getState().currentSessionId !== sid) return;
+          const s = useAgentStore.getState();
+          if (s.turnGen !== turnGen) return;
+          if (s.currentSessionId !== sid) return;
+          if (runId != null && s.activeRunId !== runId) return;
           useAgentStore.setState({
             streaming: false,
             thinking: false,
@@ -597,12 +640,46 @@ window.api?.agent?.onEvent((event: AgentEvent) => {
           });
           void useAgentStore.getState().fetchSessions();
         } catch {
+          const s = useAgentStore.getState();
+          if (s.turnGen !== turnGen) return;
+          if (runId != null && s.activeRunId !== runId) return;
           useAgentStore.setState({
             streaming: false,
             thinking: false,
             pendingConfirm: null,
             replyText: '',
             toolCalls: [],
+          });
+        }
+      })();
+      break;
+    }
+    case 'aborted': {
+      const sid = event.sessionId;
+      const runId = event.runId;
+      const turnGen = useAgentStore.getState().turnGen;
+      void (async () => {
+        try {
+          const messages = await window.api.agent.history(sid);
+          const s = useAgentStore.getState();
+          if (s.turnGen !== turnGen) return;
+          if (s.currentSessionId !== sid) return;
+          if (runId != null && s.activeRunId !== runId) return;
+          useAgentStore.setState({
+            streaming: false,
+            thinking: false,
+            pendingConfirm: null,
+            messages,
+            replyText: '',
+            toolCalls: [],
+          });
+        } catch {
+          const s = useAgentStore.getState();
+          if (s.turnGen !== turnGen) return;
+          useAgentStore.setState({
+            streaming: false,
+            thinking: false,
+            pendingConfirm: null,
           });
         }
       })();

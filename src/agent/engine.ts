@@ -29,7 +29,9 @@ const DEFAULT_SYSTEM_PROMPT = `你是一个专业的服务器运维智能助手(
 - 代办时只采集回答问题所必需的最少信息,不要为了「全面」并行调用 sys_info/mem_check/process_manage/network_trace;
 - 高风险操作(重启服务、删除文件、修改配置等)先说明意图;系统会按策略暂停确认;
 - 工具执行失败时分析原因并尝试替代方案,不要盲目重试,也不要用另一个工具把同一命令再跑一遍「确认」;
-- 已经用工具执行过的命令,不要再当作「你可以执行」的脚本重复输出,除非用户明确还要一份手跑命令。
+- 已经用工具执行过的命令,不要再当作「你可以执行」的脚本重复输出,除非用户明确还要一份手跑命令;
+- 写配置文件用 ssh_write_file。若权限不足，系统会在终端展示完整的 sudo tee heredoc（保留换行）。禁止把多行配置压成一行，禁止在交互 bash 里原样粘贴含 ! 的配置（如 !includedir）而不加保护;
+- 若工具返回「已中止」或「历史扩展打断」，不要重发同一条命令，先向用户说明并等待指示。
 
 工具选择(必须遵守,避免选错和滥调):
 - 一次只调用完成当前问题所必需的工具;能回答就停止,不要追加总览;
@@ -63,11 +65,25 @@ export interface KnowledgeBundle {
   knowledge?: string;
 }
 
+export const AGENT_ABORT_MESSAGE = 'Agent 执行已中止';
+
+export function isAgentAbortError(err: unknown): boolean {
+  if (!err) return false;
+  const name = err instanceof Error ? err.name : '';
+  const msg = err instanceof Error ? err.message : String(err);
+  return (
+    name === 'AbortError' ||
+    name === 'APIUserAbortError' ||
+    /aborted|abort|中止/i.test(msg)
+  );
+}
+
 export class AgentEngine extends EventEmitter {
   private llm: LLMChat;
   private options: AgentEngineOptions;
   private toolContext: ToolContext;
   private aborted = false;
+  private abortController = new AbortController();
 
   constructor(
     config: LLMConfig,
@@ -88,8 +104,15 @@ export class AgentEngine extends EventEmitter {
     this.toolContext = toolContext;
   }
 
+  getAbortSignal(): AbortSignal {
+    return this.abortController.signal;
+  }
+
   abort(): void {
     this.aborted = true;
+    if (!this.abortController.signal.aborted) {
+      this.abortController.abort();
+    }
   }
 
   /**
@@ -104,6 +127,7 @@ export class AgentEngine extends EventEmitter {
     knowledge?: string,
   ): Promise<AgentResult> {
     this.aborted = false;
+    this.abortController = new AbortController();
     const messages = this.initMessages(knowledge);
     if (history && history.length > 0) {
       messages.push(...history);
@@ -122,16 +146,23 @@ export class AgentEngine extends EventEmitter {
 
       let response;
       try {
-        response = await this.llm.chat(messages, this.getTools());
+        response = await this.llm.chat(messages, this.getTools(), {
+          signal: this.abortController.signal,
+        });
       } catch (err) {
+        if (this.aborted || isAgentAbortError(err)) {
+          throw new Error(AGENT_ABORT_MESSAGE);
+        }
         this.emit('error', err as Error);
         throw err;
       }
+      this.ensureNotAborted();
 
       if (response.toolCalls && response.toolCalls.length > 0) {
         messages.push({
           role: 'assistant',
           content: response.content,
+          reasoningContent: response.reasoningContent,
           toolCalls: response.toolCalls,
         });
 
@@ -149,6 +180,7 @@ export class AgentEngine extends EventEmitter {
           this.options.onToolCall?.(toolName, args, {
             toolCallId: call.id,
             batch: response.toolCalls,
+            reasoningContent: response.reasoningContent,
           });
 
           const start = Date.now();
@@ -178,11 +210,14 @@ export class AgentEngine extends EventEmitter {
         continue;
       }
 
-      // 无工具调用 → 任务完成
-      const content = response.content ?? '';
-      this.emit('assistant_text', content);
-      this.options.onAssistantMessage?.(content);
-      messages.push({ role: 'assistant', content });
+      this.ensureNotAborted();
+      const content = (response.content ?? '').trim();
+      const fallback =
+        '模型没有返回任何回复（思考模式可能占满了输出额度）。请重试，或在模型设置中增大 Max Tokens。';
+      const text = content || fallback;
+      this.emit('assistant_text', text);
+      this.options.onAssistantMessage?.(text);
+      messages.push({ role: 'assistant', content: text });
 
       const result: AgentResult = {
         response: content,
@@ -234,8 +269,8 @@ export class AgentEngine extends EventEmitter {
   }
 
   private ensureNotAborted(): void {
-    if (this.aborted) {
-      throw new Error('Agent 执行已中止');
+    if (this.aborted || this.abortController.signal.aborted) {
+      throw new Error(AGENT_ABORT_MESSAGE);
     }
   }
 

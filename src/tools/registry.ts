@@ -168,6 +168,13 @@ class ToolRegistry {
       command: need.command,
       reason: need.reason,
       source: need.source,
+      stageWrite:
+        name === 'ssh_write_file'
+          ? {
+              destPath: String(_args.path ?? '').trim(),
+              content: String(_args.content ?? ''),
+            }
+          : undefined,
     };
     const handed: PrivilegeHandoffResult = await waitForPrivilege(handler, req);
     return privilegeResultToToolResult(need.command, handed);

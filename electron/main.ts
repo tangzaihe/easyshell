@@ -1,6 +1,6 @@
 /**
  * EasyShell 主进程入口
- * 1. 初始化数据库(easyshell.db,userData 目录)
+ * 1. 初始化数据库(easyshell.db；开发态在 easyshell-dev，安装包在默认 userData)
  * 2. 创建窗口(1400x900,最小 800x500,暗色背景)
  * 3. 注册 IPC 处理器(server / llm / terminal / agent)
  * 4. 开发/生产模式切换
@@ -16,6 +16,12 @@ import { registerAgentIpc } from './ipc/agent';
 import { registerLlmIpc } from './ipc/llm';
 import { registerSettingsIpc } from './ipc/settings';
 import { registerAppIpc } from './ipc/app';
+
+/** 必须在 ready 之前：开发 / E2E 与安装包分开 AppData，避免共用 easyshell.db */
+if (!app.isPackaged) {
+  const folder = process.env.NODE_ENV === 'test' ? 'easyshell-e2e' : 'easyshell-dev';
+  app.setPath('userData', path.join(app.getPath('appData'), folder));
+}
 
 let mainWindow: BrowserWindow | null = null;
 let db: DatabaseManager | null = null;

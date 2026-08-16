@@ -50,11 +50,13 @@ export interface AgentEvent {
     | 'message'
     | 'done'
     | 'error'
+    | 'aborted'
     | 'confirm_required'
     | 'privilege_required'
     | 'transfer_progress'
     | 'transfer_done';
   sessionId: string;
+  runId?: number;
   iteration?: number;
   tool?: string;
   args?: Record<string, unknown>;

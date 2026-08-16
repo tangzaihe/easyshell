@@ -13,6 +13,7 @@ export interface MockSSHOptions {
   files?: Record<string, string>;
   directories?: string[];
   connectError?: Error;
+  writeError?: Error;
 }
 
 export class MockSSHManager implements SSHManager {
@@ -86,6 +87,7 @@ export class MockSSHManager implements SSHManager {
   }
 
   async writeFile(remotePath: string, content: string, _mode?: number): Promise<void> {
+    if (this.opts.writeError) throw this.opts.writeError;
     if (!this.opts.files) this.opts.files = {};
     this.opts.files[remotePath] = content;
   }

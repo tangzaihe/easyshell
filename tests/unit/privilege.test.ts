@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   commandHasSudo,
+  commandNeedsHistExpandGuard,
   detectPrivilegeNeed,
+  detectPtyCommandFailure,
   extractToolCommand,
   isNonInteractiveSudo,
   isPrivilegeFailure,
@@ -10,6 +12,8 @@ import {
   privilegeMarkerId,
   privilegeNeedFromFailure,
   privilegeResultToToolResult,
+  stagedCopyCommand,
+  stagedScriptCommand,
   stripPrivilegeNoise,
   toInteractiveSudoCommand,
   wrapPrivilegeCommand,
@@ -70,7 +74,8 @@ describe('privilege marker', () => {
     const rid = privilegeMarkerId(id);
     expect(wrapped).toContain('sudo kill 1; echo __ES_DONE_');
     expect(wrapped).toContain(`echo __ES_DONE_${rid}_$?__`);
-    expect(wrapped.startsWith('\r')).toBe(true);
+    expect(wrapped).toContain('set +H');
+    expect(wrapped.includes('\x15')).toBe(true);
     expect(wrapped.endsWith('\r')).toBe(true);
     expect(wrapped).not.toMatch(/__ES_DONE_\w+_0__/);
 
@@ -79,6 +84,40 @@ describe('privilege marker', () => {
     expect(parsed?.exitCode).toBe(0);
     expect(stripPrivilegeNoise(parsed!.before)).toContain('[sudo] password for u:');
     expect(stripPrivilegeNoise(parsed!.before)).toContain('killed');
+  });
+
+  it('多行 heredoc 不得直接 wrap 进 PTY，须 staging 成一行 sudo', () => {
+    const cmd = [
+      "sudo tee /data/mysql/my.cnf > /dev/null <<'EOF'",
+      '[mysqld]',
+      '!includedir /etc/mysql/conf.d/',
+      'EOF',
+    ].join('\n');
+    expect(commandNeedsHistExpandGuard(cmd)).toBe(true);
+    expect(() => wrapPrivilegeCommand(cmd, 'req-1')).toThrow(/单行/);
+    const copy = stagedCopyCommand('/tmp/easyshell-write-abc', '/data/mysql/my.cnf');
+    expect(copy).toBe("sudo cp '/tmp/easyshell-write-abc' '/data/mysql/my.cnf'");
+    const wrapped = wrapPrivilegeCommand(copy, 'req-1');
+    expect(wrapped).not.toContain('\n');
+    expect(wrapped).toContain("sudo cp '/tmp/easyshell-write-abc'");
+    expect(wrapped).toContain('set +H');
+    expect(stagedScriptCommand('/tmp/easyshell-cmd-abc.sh')).toBe(
+      "sudo bash '/tmp/easyshell-cmd-abc.sh'",
+    );
+    expect(detectPtyCommandFailure('-bash: !includedir: event not found')).toMatch(/历史扩展/);
+    expect(detectPtyCommandFailure('Sorry, try again.')).toBeNull();
+    expect(detectPtyCommandFailure('sudo: 3 incorrect password attempts')).toMatch(/密码连续错误/);
+  });
+
+  it('ssh_write_file 权限失败时给出可见的 sudo tee heredoc', () => {
+    const cmd = extractToolCommand('ssh_write_file', {
+      path: '/data/mysql/my.cnf',
+      content: '[mysqld]\n!includedir /etc/mysql/conf.d/\n',
+    });
+    expect(cmd).toContain("sudo tee '/data/mysql/my.cnf'");
+    expect(cmd).toContain('!includedir /etc/mysql/conf.d/');
+    expect(cmd).toContain('\n');
+    expect(detectPrivilegeNeed('ssh_write_file', { path: '/x', content: 'a' })).toBeNull();
   });
 
   it('交接结果转成 ToolResult', () => {

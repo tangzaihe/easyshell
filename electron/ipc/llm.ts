@@ -53,8 +53,6 @@ export function registerLlmIpc(
       temperature: rec.temperature,
       maxTokens: rec.maxTokens,
     });
-    return probeToolCalling({
-      chat: (messages, tools) => llm.chat(messages, tools, { toolChoice: 'required' }),
-    });
+    return probeToolCalling(llm);
   });
 }

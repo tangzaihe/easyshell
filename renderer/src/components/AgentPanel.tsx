@@ -105,7 +105,7 @@ export default function AgentPanel() {
 
   const handleSend = async () => {
     const text = input.trim();
-    if ((!text && attachments.length === 0) || streaming) return;
+    if ((!text && attachments.length === 0) || useAgentStore.getState().streaming) return;
     if (!text && attachments.length > 0) {
       message.warning('请写明要把文件传到远程哪个目录');
       return;
@@ -527,7 +527,7 @@ export default function AgentPanel() {
           onDrop={(e) => {
             e.preventDefault();
             setDragOver(false);
-            if (streaming) return;
+            if (useAgentStore.getState().streaming) return;
             void handleDropFiles(e.dataTransfer.files);
           }}
         >

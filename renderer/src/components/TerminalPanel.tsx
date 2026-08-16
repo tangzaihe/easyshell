@@ -6,6 +6,7 @@ import { Button, App as AntApp } from 'antd';
 import { CaretRightOutlined, CloseOutlined, SaveOutlined } from '@ant-design/icons';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
+import { toPtySubmitInput } from '@easyshell/core/safety';
 import { useAgentStore, useEditorStore, useLLMStore, useServerStore, useUIStore } from '../stores';
 
 const DARK_THEME = {
@@ -153,8 +154,7 @@ export default function TerminalPanel() {
     if (conn?.status !== 'connected') return;
     const next = injectQueue[0];
     if (!next || next.serverId !== selected.id) return;
-    const body = next.command.replace(/\r?\n$/, '');
-    const payload = next.submit ? `${body}\r` : body;
+    const payload = toPtySubmitInput(next.command, { submit: next.submit });
     window.api.terminal.input(selected.id, payload);
     shiftTerminalInject();
     termRef.current?.focus();

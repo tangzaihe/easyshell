@@ -138,13 +138,40 @@ export function toolContentForLlm(content: string | null | undefined): string {
 }
 
 export function parseStoredToolCalls(raw: string | null | undefined): ToolCall[] {
-  if (!raw) return [];
+  return parseStoredAssistantToolPayload(raw).calls;
+}
+
+export function parseStoredAssistantToolPayload(raw: string | null | undefined): {
+  calls: ToolCall[];
+  reasoningContent?: string;
+} {
+  if (!raw) return { calls: [] };
   try {
-    const parsed = JSON.parse(raw) as ToolCall[];
-    return Array.isArray(parsed) ? parsed : [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (Array.isArray(parsed)) return { calls: parsed as ToolCall[] };
+    if (parsed && typeof parsed === 'object') {
+      const rec = parsed as { calls?: ToolCall[]; reasoningContent?: unknown };
+      const calls = Array.isArray(rec.calls) ? rec.calls : [];
+      const reasoningContent =
+        typeof rec.reasoningContent === 'string' && rec.reasoningContent
+          ? rec.reasoningContent
+          : undefined;
+      return { calls, reasoningContent };
+    }
+    return { calls: [] };
   } catch {
-    return [];
+    return { calls: [] };
   }
+}
+
+export function serializeAssistantToolCalls(
+  calls: ToolCall[],
+  reasoningContent?: string | null,
+): string {
+  if (reasoningContent) {
+    return JSON.stringify({ v: 1, reasoningContent, calls });
+  }
+  return JSON.stringify(calls);
 }
 
 export function parseToolCallArgs(raw: string | undefined): Record<string, unknown> {

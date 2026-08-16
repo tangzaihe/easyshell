@@ -4,7 +4,7 @@
  * 支持 Provider:OpenAI / Ollama / Anthropic(兼容代理)/ Custom
  */
 import OpenAI from 'openai';
-import { AgentMessage, LLMConfig, LLMResponse, ToolDefinition } from '../types';
+import { AgentMessage, LLMChatOptions, LLMConfig, LLMResponse, ToolDefinition } from '../types';
 
 export class LLMProvider {
   private config: LLMConfig;
@@ -35,9 +35,11 @@ export class LLMProvider {
   async chat(
     messages: AgentMessage[],
     tools?: ToolDefinition[],
-    opts?: { toolChoice?: 'auto' | 'required' },
+    opts?: LLMChatOptions,
   ): Promise<LLMResponse> {
-    const params: OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming = {
+    const params: OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming & {
+      thinking?: { type: 'disabled' | 'enabled' };
+    } = {
       model: this.config.model,
       messages: messages.map((m) => this.toOpenAIMessage(m)),
       temperature: this.config.temperature ?? 0.2,
@@ -53,14 +55,28 @@ export class LLMProvider {
           parameters: (t.parameters ?? { type: 'object', properties: {} }) as never,
         },
       }));
-      params.tool_choice = opts?.toolChoice === 'required' ? 'required' : 'auto';
+      // 思考模式（DeepSeek V4 等）拒绝 tool_choice=required；默认 auto
+      if (opts?.toolChoice === 'required') {
+        params.tool_choice = 'required';
+      } else {
+        params.tool_choice = 'auto';
+      }
     }
 
-    const completion = await this.client.chat.completions.create(params);
-    const choice = completion.choices[0]?.message;
+    if (opts?.disableThinking) {
+      params.thinking = { type: 'disabled' };
+    }
+
+    const completion = await this.client.chat.completions.create(params, {
+      signal: opts?.signal,
+    });
+    const choice = completion.choices[0]?.message as
+      | (OpenAI.Chat.Completions.ChatCompletionMessage & { reasoning_content?: string | null })
+      | undefined;
 
     return {
       content: choice?.content ?? null,
+      reasoningContent: choice?.reasoning_content ?? undefined,
       toolCalls: choice?.tool_calls?.map((tc) => ({
         id: tc.id,
         type: 'function' as const,
@@ -80,7 +96,9 @@ export class LLMProvider {
     }
 
     if (m.role === 'assistant' && m.toolCalls && m.toolCalls.length > 0) {
-      return {
+      const msg: OpenAI.Chat.Completions.ChatCompletionMessageParam & {
+        reasoning_content?: string;
+      } = {
         role: 'assistant',
         content: m.content ?? null,
         tool_calls: m.toolCalls.map((tc) => ({
@@ -88,7 +106,11 @@ export class LLMProvider {
           type: 'function',
           function: { name: tc.function.name, arguments: tc.function.arguments },
         })),
-      } as OpenAI.Chat.Completions.ChatCompletionMessageParam;
+      };
+      if (m.reasoningContent) {
+        msg.reasoning_content = m.reasoningContent;
+      }
+      return msg;
     }
 
     return {

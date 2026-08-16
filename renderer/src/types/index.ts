@@ -129,11 +129,13 @@ export interface AgentEvent {
     | 'message'
     | 'done'
     | 'error'
+    | 'aborted'
     | 'confirm_required'
     | 'privilege_required'
     | 'transfer_progress'
     | 'transfer_done';
   sessionId: string;
+  runId?: number;
   iteration?: number;
   tool?: string;
   args?: Record<string, unknown>;
@@ -241,7 +243,7 @@ export interface IpcApi {
       serverId: number | null;
       input: string;
       attachmentIds?: string[];
-    }) => Promise<{ sessionId: string }>;
+    }) => Promise<{ sessionId: string; runId: number }>;
     abort: () => Promise<{ ok: boolean }>;
     pickFiles: () => Promise<{ attachments: TransferAttachment[]; errors: string[] }>;
     stagePaths: (paths: string[]) => Promise<{ attachments: TransferAttachment[]; errors: string[] }>;

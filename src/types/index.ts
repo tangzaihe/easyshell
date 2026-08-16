@@ -53,6 +53,8 @@ export interface AgentMessage {
   content?: string | null;
   toolCallId?: string;
   toolCalls?: ToolCall[];
+  /** DeepSeek V4 thinking 等：工具轮次必须原样回传，否则后续请求会 400 */
+  reasoningContent?: string | null;
 }
 
 /** 工具定义(parameters 为 JSON Schema) */
@@ -84,6 +86,8 @@ export interface PrivilegeHandoffRequest {
   command: string;
   reason: string;
   source: PrivilegeSource;
+  /** 写文件提权：先 SFTP 到 /tmp，终端只跑一行 sudo cp，避免密码提示吞掉后续行 */
+  stageWrite?: { destPath: string; content: string };
 }
 
 export interface PrivilegeHandoffResult {
@@ -223,14 +227,25 @@ export interface AgentResult {
 /** LLM 响应 */
 export interface LLMResponse {
   content?: string | null;
+  reasoningContent?: string | null;
   toolCalls?: ToolCall[];
   finishReason?: string;
 }
 
 /** Agent 引擎选项(回调 + 配置) */
 /** 可注入的 LLM 聊天接口(便于单测 stub,无需真实网络) */
+export interface LLMChatOptions {
+  toolChoice?: 'auto' | 'required';
+  signal?: AbortSignal;
+  disableThinking?: boolean;
+}
+
 export interface LLMChat {
-  chat(messages: AgentMessage[], tools?: ToolDefinition[]): Promise<LLMResponse>;
+  chat(
+    messages: AgentMessage[],
+    tools?: ToolDefinition[],
+    opts?: LLMChatOptions,
+  ): Promise<LLMResponse>;
 }
 
 export interface AgentEngineOptions {
@@ -243,7 +258,7 @@ export interface AgentEngineOptions {
   onToolCall?: (
     tool: string,
     args: Record<string, unknown>,
-    info?: { toolCallId: string; batch: ToolCall[] },
+    info?: { toolCallId: string; batch: ToolCall[]; reasoningContent?: string | null },
   ) => void;
   onToolResult?: (
     tool: string,

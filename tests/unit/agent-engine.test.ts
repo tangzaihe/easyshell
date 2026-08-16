@@ -82,6 +82,26 @@ describe('AgentEngine (stub LLM)', () => {
     await expect(engine.run('go')).rejects.toThrow(/中止/);
   });
 
+  it('abort 发生在 llm.chat 返回之后不再发出回复', async () => {
+    let release!: (value: { content: string }) => void;
+    const llm = {
+      chat: async () =>
+        new Promise<{ content: string }>((resolve) => {
+          release = resolve;
+        }),
+    };
+    const texts: string[] = [];
+    const engine = new AgentEngine(
+      TEST_LLM_CONFIG,
+      { maxIterations: 3, llm, onAssistantMessage: (c) => texts.push(c) },
+    );
+    const p = engine.run('hi');
+    engine.abort();
+    release({ content: 'should-not-emit' });
+    await expect(p).rejects.toThrow(/中止/);
+    expect(texts).toEqual([]);
+  });
+
   it('confirm 未批准时不调用 SSH', async () => {
     const stub = new StubLLM([
       {

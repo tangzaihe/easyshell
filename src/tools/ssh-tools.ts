@@ -248,8 +248,13 @@ const sshWriteFile: ToolExecutor = async (args, context) => {
   const content = String(args.content ?? '');
   if (!pathStr) return { success: false, error: '缺少 path 参数' };
   const mgr = resolveSSHManager(context);
-  await mgr.writeFile(pathStr, content, num(args.mode, undefined) as number | undefined);
-  return { success: true, output: `已写入 ${pathStr}` };
+  try {
+    await mgr.writeFile(pathStr, content, num(args.mode, undefined) as number | undefined);
+    return { success: true, output: `已写入 ${pathStr}` };
+  } catch (err) {
+    const error = err instanceof Error ? err.message : String(err);
+    return { success: false, error };
+  }
 };
 
 const sysInfo: ToolExecutor = async (args, context) => {
@@ -367,7 +372,7 @@ const entries: ToolRegistration[] = [
     definition: {
       name: 'ssh_write_file',
       description:
-        '写入或覆盖远程单个文件。只在明确要改该文件内容时使用，不要先 read 再无改动写回。',
+        '写入或覆盖远程单个文件。只在明确要改该文件内容时使用，不要先 read 再无改动写回。权限不足时系统会把完整文件内容以可见的 sudo tee heredoc 交给中间终端，不要改用拍扁成一行的 sudo tee。',
       parameters: {
         type: 'object',
         properties: {

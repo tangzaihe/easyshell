@@ -96,6 +96,12 @@ export function toUserErrorMessage(err: unknown, kind: UserErrorKind = 'generic'
     if (/timed out|timeout|etimedout/i.test(text)) {
       return '模型服务响应超时。请稍后重试，或换一个端点。';
     }
+    if (/thinking mode does not support this tool_choice|does not support this tool_choice/i.test(text)) {
+      return '该模型处于思考模式，不支持强制指定 tool_choice。配置已保存。请再点「测试工具调用」（已改为自动探测），或关闭思考模式 / 换 deepseek-chat。';
+    }
+    if (/Agent 执行已中止|用户已中止/.test(text)) {
+      return '已停止本次回答。';
+    }
     if (/未配置 LLM/.test(text)) {
       return '还没有激活的模型。请到系统设置 → 模型列表添加并激活，再用「测试工具调用」确认。';
     }

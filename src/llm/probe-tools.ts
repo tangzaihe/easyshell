@@ -41,13 +41,42 @@ export function interpretProbeResponse(res: LLMResponse): ProbeToolsResult {
 
 export async function probeToolCalling(llm: LLMChat): Promise<ProbeToolsResult> {
   try {
-    const res = await llm.chat(PROBE_MESSAGES, [PING_TOOL]);
+    const res = await llm.chat(PROBE_MESSAGES, [PING_TOOL], { toolChoice: 'auto' });
     return interpretProbeResponse(res);
   } catch (err) {
+    if (isThinkingToolChoiceError(err)) {
+      try {
+        const res = await llm.chat(PROBE_MESSAGES, [PING_TOOL], {
+          toolChoice: 'auto',
+          disableThinking: true,
+        });
+        const interpreted = interpretProbeResponse(res);
+        if (interpreted.ok && interpreted.supportsTools) {
+          return {
+            ...interpreted,
+            message: '模型支持工具调用（探测时已避开思考模式的 tool_choice 限制）。可以开始运维对话。',
+          };
+        }
+        return interpreted;
+      } catch (err2) {
+        return {
+          ok: false,
+          supportsTools: false,
+          message: toUserErrorMessage(err2, 'llm'),
+        };
+      }
+    }
     return {
       ok: false,
       supportsTools: false,
       message: toUserErrorMessage(err, 'llm'),
     };
   }
+}
+
+export function isThinkingToolChoiceError(err: unknown): boolean {
+  const text = err instanceof Error ? err.message : String(err);
+  return /thinking mode does not support this tool_choice|does not support this tool_choice/i.test(
+    text,
+  );
 }

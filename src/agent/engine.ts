@@ -16,6 +16,7 @@ import {
   ToolContext,
   ToolResult,
 } from '../types';
+import { DEFAULT_MAX_ITERATIONS } from './constants';
 
 const DEFAULT_SYSTEM_PROMPT = `你是一个专业的服务器运维智能助手(EasyShell Agent)。你的职责:
 1. 理解用户的运维需求;
@@ -134,7 +135,7 @@ export class AgentEngine extends EventEmitter {
     }
     messages.push({ role: 'user', content: userInput });
 
-    const maxIterations = this.options.maxIterations ?? 10;
+    const maxIterations = this.options.maxIterations ?? DEFAULT_MAX_ITERATIONS;
     const toolCallLog: AgentResult['toolCallLog'] = [];
     let iterations = 0;
 

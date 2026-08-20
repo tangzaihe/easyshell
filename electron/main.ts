@@ -16,6 +16,7 @@ import { registerAgentIpc } from './ipc/agent';
 import { registerLlmIpc } from './ipc/llm';
 import { registerSettingsIpc } from './ipc/settings';
 import { registerAppIpc } from './ipc/app';
+import { initAppLog, logError } from './log/app-log';
 
 /** 必须在 ready 之前：开发 / E2E 与安装包分开 AppData，避免共用 easyshell.db */
 if (!app.isPackaged) {
@@ -26,6 +27,13 @@ if (!app.isPackaged) {
 let mainWindow: BrowserWindow | null = null;
 let db: DatabaseManager | null = null;
 const sshPool = new SSHPool();
+
+process.on('uncaughtException', (err) => {
+  logError('uncaughtException', err);
+});
+process.on('unhandledRejection', (reason) => {
+  logError('unhandledRejection', reason);
+});
 
 function createWindow(): void {
   mainWindow = new BrowserWindow({
@@ -80,6 +88,7 @@ function registerIpcHandlers(): void {
 }
 
 app.whenReady().then(() => {
+  initAppLog(path.join(app.getPath('userData'), 'logs'));
   const dbPath = path.join(app.getPath('userData'), 'easyshell.db');
   db = new DatabaseManager(dbPath);
   registerIpcHandlers();

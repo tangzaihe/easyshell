@@ -71,10 +71,27 @@ export default function HelpPane() {
       <Button onClick={() => void openGuide()}>打开使用说明</Button>
 
       <div className="settings-section-label" style={{ marginTop: 24 }}>
+        诊断日志
+      </div>
+      <p className="settings-hint" style={{ marginBottom: 8 }}>
+        仅保存在本机，不会上报。熟人遇到崩溃或 Agent 报错时，把日志文件发回即可排查。
+      </p>
+      <Button
+        onClick={() => {
+          void window.api.app.openLogs().catch((err: unknown) => {
+            message.error(err instanceof Error ? err.message : String(err));
+          });
+        }}
+      >
+        打开日志目录
+      </Button>
+
+      <div className="settings-section-label" style={{ marginTop: 24 }}>
         更新
       </div>
       <p className="settings-hint" style={{ marginBottom: 8 }}>
-        仅打包后的 Windows 安装包会检查更新。未配置更新源时会提示，不会崩溃。
+        仅打包后的 Windows 安装包会检查 GitHub Releases。开发模式不检查。SNAPSHOT
+        版本会跟随后续预发布；正式版不会被拉到 SNAPSHOT。
       </p>
       <Space wrap>
         <Button loading={busy} onClick={() => void checkUpdate()}>

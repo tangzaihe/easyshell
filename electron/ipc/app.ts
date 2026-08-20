@@ -5,6 +5,7 @@ import { app, BrowserWindow, IpcMain, shell } from 'electron';
 import * as fs from 'fs';
 import * as path from 'path';
 import { describeUpdateError } from '../../src/errors/update-message';
+import { getAppLogDir, logError } from '../log/app-log';
 
 export type UpdateState =
   | 'idle'
@@ -52,6 +53,7 @@ export function registerAppIpc(ipc: IpcMain, getWindow: () => BrowserWindow | nu
       const au = mod.autoUpdater;
       au.autoDownload = true;
       au.autoInstallOnAppQuit = true;
+      au.allowPrerelease = /-(SNAPSHOT|alpha|beta|rc)/i.test(app.getVersion());
       au.on('checking-for-update', () => {
         send({ state: 'checking', message: '正在检查更新…' });
       });
@@ -84,6 +86,7 @@ export function registerAppIpc(ipc: IpcMain, getWindow: () => BrowserWindow | nu
         });
       });
       au.on('error', (err) => {
+        logError('updater', err);
         send({ state: 'error', message: describeUpdateError(err) });
       });
       const wired = au as unknown as AutoUpdaterHandle;
@@ -126,6 +129,7 @@ export function registerAppIpc(ipc: IpcMain, getWindow: () => BrowserWindow | nu
       send(status);
       return status;
     } catch (err) {
+      logError('updater', err);
       const status: UpdateStatus = { state: 'error', message: describeUpdateError(err) };
       send(status);
       return status;
@@ -140,6 +144,14 @@ export function registerAppIpc(ipc: IpcMain, getWindow: () => BrowserWindow | nu
       throw new Error('找不到使用说明文件。');
     }
     const err = await shell.openPath(file);
+    if (err) throw new Error(err);
+    return { ok: true };
+  });
+
+  ipc.handle('app:openLogs', async () => {
+    const dir = getAppLogDir();
+    if (!dir) throw new Error('日志目录尚未初始化');
+    const err = await shell.openPath(dir);
     if (err) throw new Error(err);
     return { ok: true };
   });

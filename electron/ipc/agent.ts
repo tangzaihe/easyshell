@@ -6,14 +6,15 @@ import { BrowserWindow, dialog, IpcMain, OpenDialogOptions, shell } from 'electr
 import { DatabaseManager } from '../db/manager';
 import { SSHPool } from '../../src/ssh/manager';
 import { AgentEngine, AGENT_ABORT_MESSAGE, isAgentAbortError } from '../../src/agent/engine';
+import { DEFAULT_MAX_ITERATIONS } from '../../src/agent/constants';
+import { AgentRunCoordinator } from '../../src/agent/run-coordinator';
+import { logError } from '../log/app-log';
 import { ContextCompressor } from '../context/compressor';
 import { registerBuiltinTools } from '../../src/tools/builtin';
 import {
   AgentMessage,
-  ConfirmAction,
   ConfirmRequest,
   LLMConfig,
-  PrivilegeAction,
 } from '../../src/types';
 import { PRIVILEGE_USER_TIMEOUT_MS } from '../../src/safety/privilege';
 import { toUserErrorMessage } from '../../src/errors/user-message';
@@ -92,49 +93,14 @@ export function registerAgentIpc(
   db: DatabaseManager,
   pool: SSHPool,
 ): void {
-  let currentEngine: AgentEngine | null = null;
-  let liveRunId = 0;
-  let activeSessionId: string | null = null;
-  let currentRunPromise: Promise<void> | null = null;
-  const pendingConfirms = new Map<string, (action: ConfirmAction) => void>();
-  const pendingPrivileges = new Map<string, (action: PrivilegeAction) => void>();
-
-  const settleConfirm = (requestId: string, action: ConfirmAction) => {
-    const resolve = pendingConfirms.get(requestId);
-    if (!resolve) return false;
-    pendingConfirms.delete(requestId);
-    resolve(action);
-    return true;
-  };
-
-  const settlePrivilege = (requestId: string, action: PrivilegeAction) => {
-    const resolve = pendingPrivileges.get(requestId);
-    if (!resolve) return false;
-    pendingPrivileges.delete(requestId);
-    resolve(action);
-    return true;
-  };
-
-  const denyAllConfirms = () => {
-    for (const [id, resolve] of pendingConfirms) {
-      resolve('deny');
-      pendingConfirms.delete(id);
-    }
-  };
-
-  const denyAllPrivileges = () => {
-    for (const [id, resolve] of pendingPrivileges) {
-      resolve('deny');
-      pendingPrivileges.delete(id);
-    }
-  };
+  const coordinator = new AgentRunCoordinator();
 
   const sendEvent = (event: AgentEvent) => {
     const win = getWindow();
     if (win && !win.isDestroyed()) win.webContents.send('agent:event', event);
   };
 
-  const isLive = (runId: number) => runId === liveRunId;
+  const isLive = (runId: number) => coordinator.isLive(runId);
 
   const sealIncompleteToolCalls = (sessionId: string) => {
     const history = db.listMessages(sessionId).map(toAgentMessage);
@@ -153,19 +119,13 @@ export function registerAgentIpc(
     }
   };
 
-  const abortCurrentRun = () => {
-    liveRunId += 1;
-    currentEngine?.abort();
-    abortPrivilegeRun();
-    denyAllConfirms();
-    denyAllPrivileges();
-    broker.cancelAll();
-    currentEngine = null;
-  };
-
   const broker = new TransferBroker({
     sendEvent,
     getSettings: () => resolveTransferSettings(db.getTransferStored()),
+  });
+  coordinator.onAbort(() => {
+    abortPrivilegeRun();
+    broker.cancelAll();
   });
 
   const stageMany = (paths: string[]) => {
@@ -221,9 +181,9 @@ export function registerAgentIpc(
   });
 
   ipc.handle('agent:start', async (_e, params: AgentStartParams) => {
-    if (currentRunPromise) {
-      abortCurrentRun();
-      await currentRunPromise.catch(() => undefined);
+    if (coordinator.runPromise) {
+      coordinator.abortCurrent();
+      await coordinator.runPromise.catch(() => undefined);
     }
 
     const server = params.serverId ? db.getServerById(params.serverId) : undefined;
@@ -260,14 +220,13 @@ export function registerAgentIpc(
     const userText = composeUserInput(params.input, attachments);
     broker.setContext(sessionId, server?.name ?? 'server');
 
-    const runId = ++liveRunId;
-    activeSessionId = sessionId;
+    const { runId } = await coordinator.beginRun(sessionId);
 
     // 5. 引擎
     const engine = new AgentEngine(
       llmConfig,
       {
-        maxIterations: 10,
+        maxIterations: DEFAULT_MAX_ITERATIONS,
         tools: undefined,
         onThinking: (iteration) => {
           if (!isLive(runId)) return;
@@ -286,34 +245,33 @@ export function registerAgentIpc(
           sendEvent({ type: 'tool_call', sessionId: sessionId!, runId, tool, args });
         },
         onToolResult: (tool, result, args, durationMs, info) => {
-          db.insertMessage({
+          db.persistToolStep({
             sessionId: sessionId!,
-            role: 'tool',
-            toolCallId: info?.toolCallId,
-            content: buildToolStepEnvelope({ tool, args, result, durationMs }),
-          });
-          db.insertToolCallLog({
-            sessionId,
             serverId: server?.id,
             toolName: tool,
-            arguments: JSON.stringify(args),
+            argsJson: JSON.stringify(args),
+            envelope: buildToolStepEnvelope({ tool, args, result, durationMs }),
+            toolCallId: info?.toolCallId,
             resultOutput: result.output,
             success: result.success,
             durationMs,
+            opsLogContent:
+              server && shouldArchiveOps(tool)
+                ? summarizeOpsEvent({ tool, args, result, sessionId })
+                : null,
           });
 
-          if (server) {
-            if (tool === 'sys_info') {
-              upsertProfileFromSysInfo(db, server.id, args, result);
-            }
-            if (shouldArchiveOps(tool)) {
-              db.addOpsLog(
-                server.id,
-                summarizeOpsEvent({ tool, args, result, sessionId }),
-                'agent',
-              );
-              db.cleanOldOpsLogs(server.id, 30);
-            }
+          if (server && tool === 'sys_info') {
+            upsertProfileFromSysInfo(db, server.id, args, result);
+          }
+          if (server && shouldArchiveOps(tool)) {
+            setImmediate(() => {
+              try {
+                db.cleanOldOpsLogs(server.id, 30);
+              } catch {
+                /* 清理失败不影响本轮 */
+              }
+            });
           }
           if (!isLive(runId)) return;
           sendEvent({
@@ -343,9 +301,7 @@ export function registerAgentIpc(
             ruleId: req.ruleId,
             reason: req.reason,
           });
-          return new Promise<ConfirmAction>((resolve) => {
-            pendingConfirms.set(req.id, resolve);
-          });
+          return coordinator.waitConfirm(req.id, runId);
         },
         onPrivilegeHandoff: async (req) => {
           if (isLive(runId)) {
@@ -363,17 +319,7 @@ export function registerAgentIpc(
               serverId: server?.id ?? null,
             });
           }
-          const action = await new Promise<PrivilegeAction>((resolve) => {
-            const timer = setTimeout(() => {
-              if (!pendingPrivileges.has(req.id)) return;
-              pendingPrivileges.delete(req.id);
-              resolve('timeout');
-            }, PRIVILEGE_USER_TIMEOUT_MS);
-            pendingPrivileges.set(req.id, (next) => {
-              clearTimeout(timer);
-              resolve(next);
-            });
-          });
+          const action = await coordinator.waitPrivilege(req.id, PRIVILEGE_USER_TIMEOUT_MS);
           if (action !== 'run_in_terminal') {
             return { action, success: false };
           }
@@ -388,7 +334,7 @@ export function registerAgentIpc(
             serverId: server.id,
             command: req.command,
             requestId: req.id,
-            signal: currentEngine?.getAbortSignal(),
+            signal: coordinator.engine?.getAbortSignal?.(),
             sshManager,
             stageWrite: req.stageWrite,
           });
@@ -399,47 +345,38 @@ export function registerAgentIpc(
         : undefined },
     );
 
-    currentEngine = engine;
     db.insertMessage({ sessionId, role: 'user', content: userText });
 
     // 6. 异步执行,事件流式推送
-    const tracked = engine
-      .run(userText, compressed.messages, joinKnowledge(compressed.summary, knowledge))
-      .then(() => {
-        if (!isLive(runId)) return;
-        sendEvent({ type: 'done', sessionId, runId });
-      })
-      .catch((err: unknown) => {
-        if (!isLive(runId)) return;
-        if (isAgentAbortError(err) || (err instanceof Error && err.message === AGENT_ABORT_MESSAGE)) {
-          sendEvent({ type: 'aborted', sessionId, runId });
-          return;
-        }
-        sendEvent({
-          type: 'error',
-          sessionId,
-          runId,
-          error: toUserErrorMessage(err, 'llm'),
-        });
-      })
-      .finally(() => {
-        denyAllConfirms();
-        denyAllPrivileges();
-        if (currentEngine === engine) currentEngine = null;
-      });
-    currentRunPromise = tracked;
-    void tracked.finally(() => {
-      if (currentRunPromise === tracked) currentRunPromise = null;
-    });
+    coordinator.track(
+      engine,
+      engine
+        .run(userText, compressed.messages, joinKnowledge(compressed.summary, knowledge))
+        .then(() => {
+          if (!isLive(runId)) return;
+          sendEvent({ type: 'done', sessionId, runId });
+        })
+        .catch((err: unknown) => {
+          if (!isLive(runId)) return;
+          if (isAgentAbortError(err) || (err instanceof Error && err.message === AGENT_ABORT_MESSAGE)) {
+            sendEvent({ type: 'aborted', sessionId, runId });
+            return;
+          }
+          logError('agent', err);
+          sendEvent({
+            type: 'error',
+            sessionId,
+            runId,
+            error: toUserErrorMessage(err, 'llm'),
+          });
+        }),
+    );
 
     return { sessionId, runId };
   });
 
   ipc.handle('agent:abort', async () => {
-    const sessionId = activeSessionId;
-    const abortedRunId = liveRunId;
-    const pending = currentRunPromise;
-    abortCurrentRun();
+    const { abortedRunId, sessionId, pending } = coordinator.abortCurrent();
     if (pending) await pending.catch(() => undefined);
     if (sessionId) sealIncompleteToolCalls(sessionId);
     if (sessionId) {
@@ -459,16 +396,16 @@ export function registerAgentIpc(
     ) => {
       const { requestId, action } = payload;
       if (action === 'approve') {
-        return { ok: settleConfirm(requestId, 'approve') };
+        return { ok: coordinator.settleConfirm(requestId, 'approve') };
       }
       if (action === 'run_in_terminal') {
-        return { ok: settlePrivilege(requestId, 'run_in_terminal') };
+        return { ok: coordinator.settlePrivilege(requestId, 'run_in_terminal') };
       }
       if (action === 'skip') {
-        return { ok: settlePrivilege(requestId, 'skip') };
+        return { ok: coordinator.settlePrivilege(requestId, 'skip') };
       }
-      if (settleConfirm(requestId, 'deny')) return { ok: true };
-      if (settlePrivilege(requestId, 'deny')) return { ok: true };
+      if (coordinator.settleConfirm(requestId, 'deny')) return { ok: true };
+      if (coordinator.settlePrivilege(requestId, 'deny')) return { ok: true };
       return { ok: false };
     },
   );

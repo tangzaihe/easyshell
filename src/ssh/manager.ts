@@ -353,7 +353,17 @@ function homeDir(): string {
   return process.env.HOME || process.env.USERPROFILE || '';
 }
 
-/** 连接池:按 host:port:username 缓存连接 */
+/** 用于判断「同一台机」上的凭据是否变化（不含 host/port/user，那些已在池 key 里） */
+export function sshAuthFingerprint(config: SSHConfig): string {
+  return [
+    config.password ?? '',
+    config.privateKey ?? '',
+    config.privateKeyPath ?? '',
+    config.passphrase ?? '',
+  ].join('\0');
+}
+
+/** 连接池:按 host:port:username 缓存连接；凭据变化时丢弃旧连接 */
 export class SSHPool {
   private connections = new Map<string, SSHConnectionManager>();
 
@@ -363,11 +373,16 @@ export class SSHPool {
 
   acquire(config: SSHConfig): SSHConnectionManager {
     const key = this.keyOf(config);
-    let conn = this.connections.get(key);
-    if (!conn) {
-      conn = new SSHConnectionManager(config);
-      this.connections.set(key, conn);
+    const existing = this.connections.get(key);
+    if (existing) {
+      if (sshAuthFingerprint(existing.getConfig()) === sshAuthFingerprint(config)) {
+        return existing;
+      }
+      existing.disconnect();
+      this.connections.delete(key);
     }
+    const conn = new SSHConnectionManager(config);
+    this.connections.set(key, conn);
     return conn;
   }
 

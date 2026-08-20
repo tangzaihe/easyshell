@@ -201,6 +201,7 @@ const api = {
   app: {
     getVersion: () => ipcRenderer.invoke('app:getVersion') as Promise<string>,
     openUserGuide: () => ipcRenderer.invoke('app:openUserGuide') as Promise<{ ok: boolean }>,
+    openLogs: () => ipcRenderer.invoke('app:openLogs') as Promise<{ ok: boolean }>,
     checkUpdate: () =>
       ipcRenderer.invoke('app:checkUpdate') as Promise<{
         state: string;

@@ -27,6 +27,10 @@ tests/
     profile-collector.test.ts
     db-knowledge.test.ts
     agent-engine.test.ts
+    run-coordinator.test.ts
+    ssh-pool.test.ts
+    db-persist-tool.test.ts
+    app-log.test.ts
     tools-registry.test.ts
 ```
 
@@ -39,6 +43,9 @@ tests/
 | Profile TTL / sys_info 解析 / ensureProfile | mock SSH + 临时 DB |
 | Knowledge 注入顺序与限流 | 临时 SQLite |
 | Agent 编排（工具轮 + abort + knowledge 注入） | StubLLM |
+| Agent runId / 确认卡 / 提权清理 | `AgentRunCoordinator` 单测 |
+| SSH 池凭据变更重建 | `SSHPool` 单测 |
+| 工具结果落库事务 | `persistToolStep` 单测 |
 | 工具注册与 ssh_exec | mock SSH |
 
 ## 可测性约定（后续改动请遵守）

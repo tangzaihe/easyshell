@@ -55,6 +55,7 @@ Defined in `src/types/index.ts`: `LLMConfig`, `SSHConfig`, `ServerProfile`, `Age
 | `docs/design-web-ui.md` | Future web UI (not current) |
 | `docs/product-mvp-analysis.md` | Product analysis / MVP completeness |
 | `docs/plan-p0-v1.md` | P0 / v1.0 收口实现计划 |
+| `docs/plan-v1.1.md` | v1.1 可分发 / 可支持 / 可排查 |
 
 ## Out of scope / caution
 

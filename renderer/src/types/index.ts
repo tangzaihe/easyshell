@@ -286,6 +286,7 @@ export interface IpcApi {
   app: {
     getVersion: () => Promise<string>;
     openUserGuide: () => Promise<{ ok: boolean }>;
+    openLogs: () => Promise<{ ok: boolean }>;
     checkUpdate: () => Promise<{
       state: string;
       message: string;

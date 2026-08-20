@@ -370,6 +370,51 @@ export class DatabaseManager {
 
   /* ================= 工具调用日志 ================= */
 
+  /**
+   * 工具结果热路径：消息 + 调用日志 + 可选 ops 在同一事务内写入，减少主进程同步 fsync 次数。
+   */
+  persistToolStep(input: {
+    sessionId: string;
+    serverId?: number | null;
+    toolName: string;
+    argsJson?: string;
+    envelope: string;
+    toolCallId?: string;
+    resultOutput?: string;
+    success: boolean;
+    durationMs?: number;
+    opsLogContent?: string | null;
+  }): void {
+    const run = this.db.transaction(() => {
+      this.insertMessage({
+        sessionId: input.sessionId,
+        role: 'tool',
+        toolCallId: input.toolCallId,
+        content: input.envelope,
+      });
+      this.insertToolCallLog({
+        sessionId: input.sessionId,
+        serverId: input.serverId ?? undefined,
+        toolName: input.toolName,
+        arguments: input.argsJson,
+        resultOutput: input.resultOutput,
+        success: input.success,
+        durationMs: input.durationMs,
+      });
+      if (input.serverId != null && input.opsLogContent) {
+        this.addOpsLog(input.serverId, input.opsLogContent, 'agent');
+      }
+    });
+    run();
+  }
+
+  countToolCallLogs(sessionId: string): number {
+    const row = this.db
+      .prepare('SELECT COUNT(*) AS n FROM tool_call_logs WHERE session_id = ?')
+      .get(sessionId) as { n: number };
+    return Number(row.n);
+  }
+
   insertToolCallLog(log: {
     sessionId?: string;
     serverId?: number;

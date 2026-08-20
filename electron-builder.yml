@@ -25,10 +25,12 @@ extraResources:
     to: user-guide.md
 
 # 未配置 publish 时检查更新会提示「未配置更新源」，不会崩溃。
-# 渠道就绪后取消注释，例如：
-# publish:
-#   provider: generic
-#   url: https://example.com/easyshell-updates
+# GitHub Releases：本地打包用 npm run dist；上传用 GH_TOKEN + npm run dist:publish
+publish:
+  provider: github
+  owner: aven7c
+  repo: easyshell
+  releaseType: release
 
 win:
   target:

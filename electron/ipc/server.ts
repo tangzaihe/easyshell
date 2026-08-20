@@ -22,6 +22,10 @@ export function registerServerIpc(
   ipc.handle('server:create', (_e, data: ServerInput) => db.insertServer(data));
 
   ipc.handle('server:update', (_e, name: string, data: Partial<ServerInput>) => {
+    const rec = db.getServer(name);
+    if (rec) {
+      pool.release(serverRecordToSSHConfig(rec));
+    }
     db.updateServer(name, data);
     return db.getServer(name);
   });

@@ -1,10 +1,14 @@
 {
   "name": "easyshell",
-  "version": "1.0.0",
+  "version": "1.1.0-SNAPSHOT",
   "description": "LLM 驱动的智能服务器运维 Agent — Electron 桌面端",
   "main": "dist-electron/electron/main.js",
   "author": "aven7c",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/aven7c/easyshell.git"
+  },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "build:electron": "tsc -p tsconfig.electron.json",
@@ -16,7 +20,8 @@
     "postinstall": "electron-rebuild -f -o better-sqlite3",
     "rebuild": "electron-rebuild -f -o better-sqlite3",
     "rebuild:node": "npm rebuild better-sqlite3",
-    "dist": "npm run build:electron && npm run build:renderer && electron-builder",
+    "dist": "npm run build:electron && npm run build:renderer && electron-builder --publish never",
+    "dist:publish": "npm run build:electron && npm run build:renderer && electron-builder --publish always",
     "test": "npm run test:unit",
     "test:unit": "npm run rebuild:node && vitest run && npm run rebuild",
     "test:unit:watch": "vitest",

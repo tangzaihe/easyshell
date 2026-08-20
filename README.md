@@ -33,10 +33,10 @@
 
 ### 自动更新
 
-打包后的 Windows 安装包会检查 GitHub Releases（`aven7c/easyshell`）。开发模式不检查。
+打包后的 Windows 安装包会检查 GitHub Releases（[`tangzaihe/easyshell`](https://github.com/tangzaihe/easyshell/releases)）。开发模式不检查。
 
-- 还没有 Release 时，设置页会提示「还没有可用的安装包」，不会崩溃。
-- `1.1.0-SNAPSHOT` 是预发布：已装 SNAPSHOT 的客户端会跟随后续 SNAPSHOT；正式 `1.0.x` 不会被自动拉到 SNAPSHOT。
+- 还没有对应 Release、或缺少 `latest.yml` 时，设置页会提示，不会崩溃。
+- 正式版（如 `1.1.0`）只跟随后续正式 Release；带 `SNAPSHOT` / alpha / beta 的预发布号才会检查预发布。
 - 发布者：配置 `GH_TOKEN`（repo 权限）后执行 `npm run dist:publish`。Release 必须是 **published**（不能是 draft），且附带 `latest.yml`。本地只打包用 `npm run dist`（不上传）。
 
 ### 报错怎么反馈

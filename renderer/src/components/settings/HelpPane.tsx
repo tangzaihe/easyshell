@@ -90,8 +90,7 @@ export default function HelpPane() {
         更新
       </div>
       <p className="settings-hint" style={{ marginBottom: 8 }}>
-        仅打包后的 Windows 安装包会检查 GitHub Releases。开发模式不检查。SNAPSHOT
-        版本会跟随后续预发布；正式版不会被拉到 SNAPSHOT。
+        仅打包后的 Windows 安装包会检查 GitHub Releases。开发模式不检查。正式版只接收正式更新。
       </p>
       <Space wrap>
         <Button loading={busy} onClick={() => void checkUpdate()}>

@@ -1,13 +1,13 @@
 {
   "name": "easyshell",
-  "version": "1.1.0-SNAPSHOT",
+  "version": "1.1.0",
   "description": "LLM 驱动的智能服务器运维 Agent — Electron 桌面端",
   "main": "dist-electron/electron/main.js",
   "author": "aven7c",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/aven7c/easyshell.git"
+    "url": "https://github.com/tangzaihe/easyshell.git"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",

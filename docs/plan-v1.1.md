@@ -1,9 +1,9 @@
-# EasyShell v1.1.0-SNAPSHOT 需求排期
+# EasyShell v1.1.0 需求排期
 
 | 项 | 内容 |
 |----|------|
 | 依据 | 架构师缺口分析（2026-08-18）+ [plan-p0-v1.md](./plan-p0-v1.md) 未闭环项 |
-| 目标版本 | **1.1.0-SNAPSHOT**：熟人可分发、可更新、可排查；主路径质量债还掉最痛的几笔 |
+| 目标版本 | **1.1.0**（开发中曾用 `1.1.0-SNAPSHOT`）：熟人可分发、可更新、可排查；主路径质量债还掉最痛的几笔 |
 | 不做什么 | P1 跳板 / 每机策略 / 审计导出；P2 Web / 语义记忆；崩溃上报到远端、用量埋点 |
 
 v1.0 功能闭环已达标。「能跑通」不是问题。v1.1 收口的是 **可分发、可支持、可排查**，避免发给熟人后把时间花在「帮人 debug 一个你复现不了的问题」上。
@@ -58,7 +58,7 @@ V1.1-1 README / 说明书
     │
     └─► V1.1-8 maxIterations
             │
-            └─► 版本号 1.1.0-SNAPSHOT → 验收清单
+            └─► 版本号 1.1.0 → 验收清单
 ```
 
 ---
@@ -68,7 +68,7 @@ V1.1-1 README / 说明书
 1. `package.json` `repository` 指向 GitHub 仓库；`electron-builder.yml` `publish.provider: github`。
 2. 打安装包：`npm run dist`（不上传）。上传 Release：本机配置 `GH_TOKEN`（repo 权限）后 `npm run dist:publish`。
 3. Release 必须是 **published**（不能是 draft），安装包与 `latest.yml` 同一次发布。私有仓库的自动更新需要把 token 打进客户端，**本次不做**——仓库对 updater 可见即可（公开 repo，或公开的 Releases）。
-4. `1.1.0-SNAPSHOT` 是预发布号：已装 SNAPSHOT 的客户端会跟随后续 SNAPSHOT；正式 `1.0.x` **不会**被拉到 SNAPSHOT。熟人从 1.0 升到本快照请手动装一次新包。
+4. 正式 `1.1.0` 发布后，已装 `1.0.x` 的 Windows 客户端应能检查到更新。预发布号（`SNAPSHOT` / alpha / beta）只在当前已是预发布时跟随。
 5. 开发模式（`npm run dev`）仍不检查更新。
 
 ---
@@ -83,6 +83,6 @@ V1.1-1 README / 说明书
 - [ ] 工具结果落库走事务（单测：消息与 tool_call_log 条数一致）
 - [ ] 人为抛错后 `userData/logs` 有记录；设置页能打开日志目录
 - [ ] `npm run test:unit` 通过
-- [ ] `package.json` version 为 `1.1.0-SNAPSHOT`
+- [x] `package.json` version 为 `1.1.0`
 
-任一项失败则不要把 SNAPSHOT 安装包当「可给熟人的 1.1」。
+任一项失败则不要把安装包当「可给熟人的 1.1」。

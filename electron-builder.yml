@@ -28,7 +28,7 @@ extraResources:
 # GitHub Releases：本地打包用 npm run dist；上传用 GH_TOKEN + npm run dist:publish
 publish:
   provider: github
-  owner: aven7c
+  owner: tangzaihe
   repo: easyshell
   releaseType: release
 

@@ -29,6 +29,7 @@ export default function ToolStepCard({ step, expanded, onToggle, waitingConfirm 
   const body = previewToolOutput(
     [step.output, step.error].filter(Boolean).join('\n') || '(无输出)',
   );
+  const headline = step.purpose || step.summary;
 
   return (
     <div className={`tool-card${step.pending ? ' pending' : ''}${step.success === false ? ' failed' : ''}`}>
@@ -37,13 +38,25 @@ export default function ToolStepCard({ step, expanded, onToggle, waitingConfirm 
           <RobotOutlined style={{ color: 'var(--accent)' }} />
         </Tooltip>
         <span className="tool-card-name">{step.tool}</span>
-        {step.summary ? <span className="tool-card-summary">{step.summary}</span> : null}
+        {headline ? (
+          <span
+            className={step.purpose ? 'tool-card-purpose' : 'tool-card-summary'}
+            title={headline}
+          >
+            {headline}
+          </span>
+        ) : null}
         {priv ? <span className="tool-card-badge">{priv}</span> : null}
         <span className="tool-card-status">{status}</span>
         {expanded ? <DownOutlined style={{ fontSize: 10 }} /> : <RightOutlined style={{ fontSize: 10 }} />}
       </div>
       {expanded && (
         <div className="tool-card-body">
+          {step.purpose && step.summary && step.summary !== step.purpose ? (
+            <div className="tool-card-args" title={step.summary}>
+              命令: {step.summary}
+            </div>
+          ) : null}
           {Object.keys(step.args).length > 0 && (
             <div className="tool-card-args">{JSON.stringify(step.args, null, 2)}</div>
           )}

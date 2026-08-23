@@ -687,6 +687,16 @@ body,
   font-size: var(--font-sm);
 }
 
+.tool-card-purpose {
+  color: var(--text);
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--font-sm);
+}
+
 .tool-card-badge {
   flex-shrink: 0;
   font-size: 11px;

@@ -28,6 +28,7 @@ import {
   parseStoredAssistantToolPayload,
   toolContentForLlm,
 } from '../../src/chat/tool-timeline';
+import { extractToolPurpose } from '../../src/chat/tool-purpose';
 import {
   ABORTED_TOOL_CONTENT,
   findMissingToolResults,
@@ -223,10 +224,11 @@ export function registerAgentIpc(
     const { runId } = await coordinator.beginRun(sessionId);
 
     // 5. 引擎
+    const maxIterations = db.getAgent().maxIterations || DEFAULT_MAX_ITERATIONS;
     const engine = new AgentEngine(
       llmConfig,
       {
-        maxIterations: DEFAULT_MAX_ITERATIONS,
+        maxIterations,
         tools: undefined,
         onThinking: (iteration) => {
           if (!isLive(runId)) return;
@@ -245,12 +247,14 @@ export function registerAgentIpc(
           sendEvent({ type: 'tool_call', sessionId: sessionId!, runId, tool, args });
         },
         onToolResult: (tool, result, args, durationMs, info) => {
+          const purpose = extractToolPurpose(args);
           db.persistToolStep({
             sessionId: sessionId!,
             serverId: server?.id,
             toolName: tool,
             argsJson: JSON.stringify(args),
-            envelope: buildToolStepEnvelope({ tool, args, result, durationMs }),
+            purpose: purpose || null,
+            envelope: buildToolStepEnvelope({ tool, args, result, durationMs, purpose }),
             toolCallId: info?.toolCallId,
             resultOutput: result.output,
             success: result.success,

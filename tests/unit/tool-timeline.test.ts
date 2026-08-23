@@ -19,6 +19,17 @@ describe('tool timeline helpers', () => {
     ).toBe('kill pid=543923');
   });
 
+  it('信封保留 purpose 供 UI 审查', () => {
+    const raw = buildToolStepEnvelope({
+      tool: 'ssh_exec',
+      args: { command: 'rm -rf /opt/harness', purpose: '删除 harness 安装目录' },
+      result: { success: true, output: 'ok' },
+      durationMs: 100,
+    });
+    const env = parseToolEnvelope(raw);
+    expect(env?.purpose).toBe('删除 harness 安装目录');
+  });
+
   it('信封落库后可解包给 LLM，并保留 UI 字段', () => {
     const raw = buildToolStepEnvelope({
       tool: 'ssh_exec',
@@ -119,5 +130,16 @@ describe('liveToolCallsToSteps', () => {
     const steps = liveToolCallsToSteps([{ tool: 'ssh_exec', args: { command: 'true' } }]);
     expect(steps[0].pending).toBe(true);
     expect(steps[0].summary).toBe('true');
+    expect(steps[0].purpose).toBe('');
+  });
+
+  it('展示 purpose 作用描述', () => {
+    const steps = liveToolCallsToSteps([
+      {
+        tool: 'ssh_exec',
+        args: { command: 'systemctl stop harness', purpose: '停止 harness 服务' },
+      },
+    ]);
+    expect(steps[0].purpose).toBe('停止 harness 服务');
   });
 });

@@ -26,6 +26,7 @@ import {
   ToolExecutor,
   ToolResult,
 } from '../types';
+import { injectPurposeParam, stripToolPurpose } from '../chat/tool-purpose';
 
 export interface ToolRegistration {
   definition: ToolDefinition;
@@ -53,12 +54,19 @@ class ToolRegistry {
   }
 
   getDefinitions(): ToolDefinition[] {
-    return [...this.tools.values()].map((t) => t.definition);
+    return [...this.tools.values()].map((t) => this.definitionForLlm(t.definition));
   }
 
   getDefinitionsFiltered(names?: string[]): ToolDefinition[] {
     if (!names || names.length === 0) return this.getDefinitions();
     return this.getDefinitions().filter((d) => names.includes(d.name));
+  }
+
+  private definitionForLlm(def: ToolDefinition): ToolDefinition {
+    return {
+      ...def,
+      parameters: injectPurposeParam(def.parameters),
+    };
   }
 
   has(name: string): boolean {
@@ -85,7 +93,9 @@ class ToolRegistry {
       return { success: false, error: `未知工具: ${name}` };
     }
 
-    const decision = evaluatePolicyStrict(name, args);
+    // purpose 仅给用户审查，不参与策略匹配与 executor
+    const execArgs = stripToolPurpose(args);
+    const decision = evaluatePolicyStrict(name, execArgs);
     if (decision.level === 'deny') {
       return {
         success: false,
@@ -101,7 +111,7 @@ class ToolRegistry {
     }
 
     if (decision.level === 'confirm') {
-      const action = await this.resolveConfirm(name, args, decision, context);
+      const action = await this.resolveConfirm(name, execArgs, decision, context);
       if (action !== 'approve') {
         const kind = action === 'timeout' ? 'timeout' : 'deny';
         return {
@@ -119,17 +129,17 @@ class ToolRegistry {
       }
     }
 
-    const proactive = detectPrivilegeNeed(name, args);
+    const proactive = detectPrivilegeNeed(name, execArgs);
     if (proactive) {
-      return this.resolvePrivilege(name, args, proactive, context);
+      return this.resolvePrivilege(name, execArgs, proactive, context);
     }
 
     try {
-      const result = await tool.executor(args, context);
+      const result = await tool.executor(execArgs, context);
       if (isPrivilegeFailure(result)) {
-        const reactive = privilegeNeedFromFailure(name, args);
+        const reactive = privilegeNeedFromFailure(name, execArgs);
         if (reactive) {
-          return this.resolvePrivilege(name, args, reactive, context);
+          return this.resolvePrivilege(name, execArgs, reactive, context);
         }
       }
       if (decision.level === 'confirm') {

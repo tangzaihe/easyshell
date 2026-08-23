@@ -21,6 +21,20 @@ describe('tools + registry (mock SSH)', () => {
     expect(toolRegistry.has('ssh_exec')).toBe(true);
     expect(toolRegistry.has('sys_info')).toBe(true);
     expect(toolRegistry.list().length).toBeGreaterThanOrEqual(7);
+    const def = toolRegistry.getDefinitions().find((d) => d.name === 'ssh_exec');
+    const props = (def?.parameters?.properties ?? {}) as Record<string, unknown>;
+    expect(props.purpose).toBeTruthy();
+  });
+
+  it('ssh_exec 忽略 purpose 参数仍可执行', async () => {
+    const ssh = new MockSSHManager({ defaultStdout: 'hello' });
+    const r = await toolRegistry.execute(
+      'ssh_exec',
+      { command: 'echo hello', purpose: '打招呼' },
+      { sshManager: ssh },
+    );
+    expect(r.success).toBe(true);
+    expect(ssh.execCalls.some((c) => c.includes('echo hello'))).toBe(true);
   });
 
   it('ssh_exec 无 SSH 时失败', async () => {

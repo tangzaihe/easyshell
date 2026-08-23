@@ -2,6 +2,7 @@
  * 聊天时间线：把 messages 里的 tool 过程收成可折叠步骤，并给 LLM 解包信封。
  */
 import { ToolCall, ToolResult } from '../types';
+import { extractToolPurpose } from './tool-purpose';
 
 export const TOOL_ENVELOPE_VERSION = 1;
 /** 落库上限，避免 sys_info 一类把会话撑爆 */
@@ -14,6 +15,8 @@ export interface ToolStepEnvelope {
   v: typeof TOOL_ENVELOPE_VERSION;
   tool: string;
   args: Record<string, unknown>;
+  /** 模型填写的作用简述（用户审查用） */
+  purpose?: string;
   success: boolean;
   durationMs?: number;
   output?: string;
@@ -33,7 +36,10 @@ export interface ToolTimelineStep {
   id: string;
   tool: string;
   args: Record<string, unknown>;
+  /** 原始参数摘要（如命令截断） */
   summary: string;
+  /** 作用描述（优先展示） */
+  purpose: string;
   success?: boolean;
   durationMs?: number;
   output?: string;
@@ -96,15 +102,18 @@ export function buildToolStepEnvelope(input: {
   args: Record<string, unknown>;
   result: ToolResult;
   durationMs?: number;
+  purpose?: string;
 }): string {
   const privilege = readPrivilege(input.result);
   const rawOutput = input.result.success
     ? (input.result.output ?? '').trim() || '(无输出)'
     : (input.result.output ?? '').trim();
+  const purpose = input.purpose || extractToolPurpose(input.args);
   const env: ToolStepEnvelope = {
     v: TOOL_ENVELOPE_VERSION,
     tool: input.tool,
     args: input.args,
+    purpose: purpose || undefined,
     success: input.result.success,
     durationMs: input.durationMs,
     output: truncateChars(rawOutput, TOOL_OUTPUT_STORE_CHARS),
@@ -241,6 +250,7 @@ export function liveToolCallsToSteps(
       tool: tc.tool,
       args: tc.args,
       summary: summarizeToolArgs(tc.tool, tc.args),
+      purpose: extractToolPurpose(tc.args),
       success: tc.result?.success,
       durationMs: tc.durationMs,
       output: tc.result?.output,
@@ -270,6 +280,7 @@ function stepFromCall(call: ToolCall): ToolTimelineStep {
     tool: call.function.name,
     args,
     summary: summarizeToolArgs(call.function.name, args),
+    purpose: extractToolPurpose(args),
     pending: true,
   };
 }
@@ -278,7 +289,14 @@ function mergeToolResult(steps: ToolTimelineStep[], message: ChatMessageLike): v
   const patch = orphanToolStep(message);
   const idx = steps.findIndex((s) => s.id === message.toolCallId);
   if (idx >= 0) {
-    steps[idx] = { ...steps[idx], ...patch, id: steps[idx].id, tool: steps[idx].tool || patch.tool };
+    steps[idx] = {
+      ...steps[idx],
+      ...patch,
+      id: steps[idx].id,
+      tool: steps[idx].tool || patch.tool,
+      purpose: patch.purpose || steps[idx].purpose,
+      summary: patch.summary || steps[idx].summary,
+    };
     return;
   }
   steps.push(patch);
@@ -287,11 +305,13 @@ function mergeToolResult(steps: ToolTimelineStep[], message: ChatMessageLike): v
 function orphanToolStep(message: ChatMessageLike): ToolTimelineStep {
   const env = parseToolEnvelope(message.content);
   if (env) {
+    const args = env.args ?? {};
     return {
       id: message.toolCallId || String(message.id ?? 'tool'),
       tool: env.tool,
-      args: env.args ?? {},
-      summary: summarizeToolArgs(env.tool, env.args ?? {}),
+      args,
+      summary: summarizeToolArgs(env.tool, args),
+      purpose: (env.purpose && String(env.purpose).trim()) || extractToolPurpose(args),
       success: env.success,
       durationMs: env.durationMs,
       output: env.output,
@@ -307,6 +327,7 @@ function orphanToolStep(message: ChatMessageLike): ToolTimelineStep {
     tool: 'tool',
     args: {},
     summary: '',
+    purpose: '',
     success: !failed,
     output: text,
     pending: false,

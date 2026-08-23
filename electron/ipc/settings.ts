@@ -18,8 +18,10 @@ import {
   ThemePreference,
   TransferSettings,
   TransferSettingsStored,
+  AgentSettings,
 } from '../../src/types';
 import { parseAllowedExtensions } from '../../src/transfer/extensions';
+import { clampMaxIterations } from '../../src/agent/constants';
 
 function applyNativeTheme(theme: ThemePreference): void {
   nativeTheme.themeSource = theme;
@@ -50,6 +52,7 @@ function readAppSettings(db: DatabaseManager): AppSettings {
     appearance: db.getAppearance(),
     transfer: resolveTransferSettings(db.getTransferStored()),
     editor: db.getEditor(),
+    agent: db.getAgent(),
   };
 }
 
@@ -90,6 +93,7 @@ export function registerSettingsIpc(
           allowedExtensions: string[];
         }>;
         editor?: Partial<EditorSettings>;
+        agent?: Partial<AgentSettings>;
       },
     ) => {
       if (patch.appearance) {
@@ -112,6 +116,13 @@ export function registerSettingsIpc(
       }
       if (patch.editor) {
         db.setEditor(patch.editor);
+      }
+      if (patch.agent) {
+        const agentPatch: Partial<AgentSettings> = {};
+        if (patch.agent.maxIterations != null) {
+          agentPatch.maxIterations = clampMaxIterations(patch.agent.maxIterations);
+        }
+        db.setAgent(agentPatch);
       }
       return readAppSettings(db);
     },

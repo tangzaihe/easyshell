@@ -9,6 +9,7 @@ import {
   RobotOutlined,
   SafetyCertificateOutlined,
   SwapOutlined,
+  ThunderboltOutlined,
 } from '@ant-design/icons';
 import { useUIStore } from '../stores';
 import { SettingsTab } from '../types';
@@ -17,6 +18,7 @@ import ModelsPane from './settings/ModelsPane';
 import AppearancePane from './settings/AppearancePane';
 import RulesPane from './settings/RulesPane';
 import TransferPane from './settings/TransferPane';
+import AgentPane from './settings/AgentPane';
 import HelpPane from './settings/HelpPane';
 
 const ITEMS = [
@@ -24,6 +26,7 @@ const ITEMS = [
   { key: 'models', icon: <RobotOutlined />, label: '模型列表' },
   { key: 'appearance', icon: <BgColorsOutlined />, label: '外观' },
   { key: 'transfer', icon: <SwapOutlined />, label: '文件传输' },
+  { key: 'agent', icon: <ThunderboltOutlined />, label: 'Agent' },
   { key: 'rules', icon: <SafetyCertificateOutlined />, label: '规则配置' },
   { key: 'help', icon: <QuestionCircleOutlined />, label: '帮助 / 关于' },
 ];
@@ -58,6 +61,7 @@ export default function SettingsModal() {
           {tab === 'models' && <ModelsPane />}
           {tab === 'appearance' && <AppearancePane />}
           {tab === 'transfer' && <TransferPane />}
+          {tab === 'agent' && <AgentPane />}
           {tab === 'rules' && <RulesPane />}
           {tab === 'help' && <HelpPane />}
         </div>

@@ -390,10 +390,16 @@ export interface EditorSettings {
   maxFileSizeMB: number;
 }
 
+export interface AgentSettings {
+  /** 单轮对话最多工具迭代次数 */
+  maxIterations: number;
+}
+
 export interface AppSettings {
   appearance: AppearanceSettings;
   transfer: TransferSettings;
   editor: EditorSettings;
+  agent: AgentSettings;
 }
 
 /** Agent 会话记录 */
@@ -423,6 +429,7 @@ export interface ToolCallLogRecord {
   serverId?: number;
   toolName: string;
   arguments: string;
+  purpose?: string;
   resultOutput?: string;
   success: boolean;
   durationMs?: number;

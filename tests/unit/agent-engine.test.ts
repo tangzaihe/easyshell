@@ -206,4 +206,74 @@ describe('AgentEngine (stub LLM)', () => {
     await engine.run('看看系统');
     expect(ids).toEqual(['tc_uname']);
   });
+
+  it('达到最大迭代时汇总进度而不是只贴系统提示', async () => {
+    const stub = new StubLLM([
+      {
+        type: 'tools',
+        calls: [
+          {
+            name: 'ssh_exec',
+            args: { command: 'ls /opt/harness', purpose: '查找 harness 目录' },
+          },
+        ],
+      },
+      {
+        type: 'tools',
+        calls: [
+          {
+            name: 'ssh_exec',
+            args: { command: 'rm -rf /opt/harness', purpose: '删除 harness' },
+          },
+        ],
+      },
+      {
+        type: 'text',
+        content:
+          '已达到上限。进度：已查找并删除 harness。回复「继续」可处理残留配置。',
+      },
+    ]);
+    const engine = new AgentEngine(
+      TEST_LLM_CONFIG,
+      { maxIterations: 2, llm: stub, tools: ['ssh_exec'] },
+      { sshManager: new MockSSHManager({ defaultStdout: 'ok' }) },
+    );
+    const result = await engine.run('卸载 harness');
+    expect(result.maxIterationsReached).toBe(true);
+    expect(result.response).toContain('继续');
+    expect(result.response).not.toMatch(/请告知用户当前进度/);
+    // wrap-up 会多一次无工具调用
+    expect(stub.seen.length).toBe(3);
+    expect(stub.seen[2].some((m) => m.role === 'user' && m.content?.includes('最大工具调用'))).toBe(
+      true,
+    );
+  });
+
+  it('wrap-up 失败时使用本地进度摘要', async () => {
+    const stub = new StubLLM([
+      {
+        type: 'tools',
+        calls: [{ name: 'ssh_exec', args: { command: 'true', purpose: '探测' } }],
+      },
+    ]);
+    // 第二次 chat 会耗尽 stub → "(stub 耗尽)"，仍算成功文本；改为抛错更准
+    const llm = {
+      chat: async (messages: import('../../src/types').AgentMessage[], tools?: unknown) => {
+        if (!tools || (Array.isArray(tools) && tools.length === 0)) {
+          throw new Error('wrap-up boom');
+        }
+        return stub.chat(messages, tools as never);
+      },
+    };
+    const engine = new AgentEngine(
+      TEST_LLM_CONFIG,
+      { maxIterations: 1, llm, tools: ['ssh_exec'] },
+      { sshManager: new MockSSHManager({ defaultStdout: 'ok' }) },
+    );
+    const result = await engine.run('跑一下');
+    expect(result.maxIterationsReached).toBe(true);
+    expect(result.response).toContain('已达到最大迭代次数');
+    expect(result.response).toContain('探测');
+    expect(result.response).toContain('继续');
+  });
 });

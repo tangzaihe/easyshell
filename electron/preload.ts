@@ -186,6 +186,9 @@ const api = {
       editor?: {
         maxFileSizeMB?: number;
       };
+      agent?: {
+        maxIterations?: number;
+      };
     }) => ipcRenderer.invoke('settings:set', patch),
     pickDirectory: () =>
       ipcRenderer.invoke('settings:pickDirectory') as Promise<

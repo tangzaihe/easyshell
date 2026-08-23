@@ -179,10 +179,15 @@ export interface EditorSettings {
   maxFileSizeMB: number;
 }
 
+export interface AgentSettings {
+  maxIterations: number;
+}
+
 export interface AppSettings {
   appearance: AppearanceSettings;
   transfer: TransferSettings;
   editor: EditorSettings;
+  agent: AgentSettings;
 }
 
 export interface TransferAttachment {
@@ -191,7 +196,14 @@ export interface TransferAttachment {
   size: number;
 }
 
-export type SettingsTab = 'servers' | 'models' | 'appearance' | 'rules' | 'transfer' | 'help';
+export type SettingsTab =
+  | 'servers'
+  | 'models'
+  | 'appearance'
+  | 'rules'
+  | 'transfer'
+  | 'agent'
+  | 'help';
 
 export interface PolicyRuleView {
   id: string;
@@ -278,6 +290,7 @@ export interface IpcApi {
         allowedExtensions: string[];
       }>;
       editor?: Partial<EditorSettings>;
+      agent?: Partial<AgentSettings>;
     }) => Promise<AppSettings>;
     pickDirectory: () => Promise<{ canceled: true } | { canceled: false; path: string }>;
     nativeTheme: () => Promise<{ shouldUseDarkColors: boolean }>;

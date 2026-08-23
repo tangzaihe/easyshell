@@ -66,6 +66,7 @@ CREATE TABLE IF NOT EXISTS tool_call_logs (
   server_id     INTEGER,
   tool_name     TEXT NOT NULL,
   arguments     TEXT,
+  purpose       TEXT,
   result_output TEXT,
   success       INTEGER NOT NULL DEFAULT 1,
   duration_ms   INTEGER,
@@ -112,4 +113,16 @@ CREATE TABLE IF NOT EXISTS safety_policies (
 
 export function initSchema(db: BetterSqlite3.Database): void {
   db.exec(SCHEMA_SQL);
+  ensureColumn(db, 'tool_call_logs', 'purpose', 'TEXT');
+}
+
+function ensureColumn(
+  db: BetterSqlite3.Database,
+  table: string,
+  column: string,
+  typeSql: string,
+): void {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+  if (cols.some((c) => c.name === column)) return;
+  db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${typeSql}`);
 }

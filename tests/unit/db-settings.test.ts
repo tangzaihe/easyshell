@@ -113,3 +113,22 @@ describe('DatabaseManager transfer settings', () => {
     expect(f.db.getEditor().maxFileSizeMB).toBe(1);
   });
 });
+
+describe('DatabaseManager agent settings', () => {
+  const fixtures: Array<() => void> = [];
+  afterEach(() => {
+    while (fixtures.length) fixtures.pop()?.();
+  });
+
+  it('maxIterations round-trip，默认 16，钳制 4–64', () => {
+    const f = createTempDb();
+    fixtures.push(f.dispose);
+    expect(f.db.getAgent()).toEqual({ maxIterations: 16 });
+    f.db.setAgent({ maxIterations: 32 });
+    expect(f.db.getAgent().maxIterations).toBe(32);
+    f.db.setAgent({ maxIterations: 2 });
+    expect(f.db.getAgent().maxIterations).toBe(4);
+    f.db.setAgent({ maxIterations: 100 });
+    expect(f.db.getAgent().maxIterations).toBe(64);
+  });
+});

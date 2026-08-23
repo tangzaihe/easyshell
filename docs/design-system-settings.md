@@ -17,12 +17,13 @@
 | 服务器配置 | 列表、新增/编辑/删除/测试连接；复用 `ServerFormModal` |
 | 模型列表 | 原 LLM CRUD + 激活；编辑时 API Key 留空表示不改 |
 | 外观 | 浅色 / 深色 / 跟随系统；界面字体与终端字体 12–18px |
+| Agent | 单轮最大工具迭代次数（默认 16，可调 4–64） |
 | 规则配置 | 内置 + 自定义「风险确认 / 黑名单」；仅约束 AI 代执行 |
 | 帮助 / 关于 | 打开使用说明；当前版本；Windows 检查更新 |
 
 ## 持久化（SQLite）
 
-- `app_settings`：`appearance.theme`（`light|dark|system`）、`appearance.fontSize`（界面 12–18px，默认 14）、`appearance.terminalFontSize`（终端/代码 12–18px，默认 13）
+- `app_settings`：`appearance.theme`（`light|dark|system`）、`appearance.fontSize`（界面 12–18px，默认 14）、`appearance.terminalFontSize`（终端/代码 12–18px，默认 13）、`agent.maxIterations`（默认 16）
 - `safety_policies`：`scope=global` 的 `rules_json`（`userRules` + `disabledConfirmIds`）
 
 IPC：`settings:get/set`、`settings:nativeTheme`、`safety:get/save`、`agent:confirm`。

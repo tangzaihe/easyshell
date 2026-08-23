@@ -17,6 +17,7 @@ import {
   DEFAULT_TERMINAL_FONT_SIZE,
   DEFAULT_UI_FONT_SIZE,
   EditorSettings,
+  AgentSettings,
   KnowledgeCategory,
   LLMConfigRecord,
   MessageRecord,
@@ -24,6 +25,7 @@ import {
   ThemePreference,
   TransferSettingsStored,
 } from '../../src/types';
+import { clampMaxIterations, DEFAULT_MAX_ITERATIONS } from '../../src/agent/constants';
 import { parseSafetyPolicyJson, SafetyPolicyState } from '../../src/safety/policy';
 
 export interface ServerInput {
@@ -378,6 +380,7 @@ export class DatabaseManager {
     serverId?: number | null;
     toolName: string;
     argsJson?: string;
+    purpose?: string | null;
     envelope: string;
     toolCallId?: string;
     resultOutput?: string;
@@ -397,6 +400,7 @@ export class DatabaseManager {
         serverId: input.serverId ?? undefined,
         toolName: input.toolName,
         arguments: input.argsJson,
+        purpose: input.purpose ?? undefined,
         resultOutput: input.resultOutput,
         success: input.success,
         durationMs: input.durationMs,
@@ -420,20 +424,22 @@ export class DatabaseManager {
     serverId?: number;
     toolName: string;
     arguments?: string;
+    purpose?: string;
     resultOutput?: string;
     success: boolean;
     durationMs?: number;
   }): void {
     this.db
       .prepare(
-        `INSERT INTO tool_call_logs (session_id, server_id, tool_name, arguments, result_output, success, duration_ms)
-         VALUES (@sessionId, @serverId, @toolName, @arguments, @resultOutput, @success, @durationMs)`,
+        `INSERT INTO tool_call_logs (session_id, server_id, tool_name, arguments, purpose, result_output, success, duration_ms)
+         VALUES (@sessionId, @serverId, @toolName, @arguments, @purpose, @resultOutput, @success, @durationMs)`,
       )
       .run({
         sessionId: log.sessionId ?? null,
         serverId: log.serverId ?? null,
         toolName: log.toolName,
         arguments: log.arguments ?? null,
+        purpose: log.purpose ?? null,
         resultOutput: log.resultOutput ?? null,
         success: log.success ? 1 : 0,
         durationMs: log.durationMs ?? null,
@@ -668,6 +674,25 @@ export class DatabaseManager {
       );
     }
     return this.getEditor();
+  }
+
+  getAgent(): AgentSettings {
+    return {
+      maxIterations: clampMaxIterations(
+        this.getAppSetting('agent.maxIterations'),
+        DEFAULT_MAX_ITERATIONS,
+      ),
+    };
+  }
+
+  setAgent(patch: Partial<AgentSettings>): AgentSettings {
+    if (patch.maxIterations != null) {
+      this.setAppSetting(
+        'agent.maxIterations',
+        String(clampMaxIterations(patch.maxIterations)),
+      );
+    }
+    return this.getAgent();
   }
 
   /* ================= 安全策略 ================= */

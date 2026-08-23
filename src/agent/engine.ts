@@ -17,6 +17,8 @@ import {
   ToolResult,
 } from '../types';
 import { DEFAULT_MAX_ITERATIONS } from './constants';
+import { extractToolPurpose } from '../chat/tool-purpose';
+import { summarizeToolArgs } from '../chat/tool-timeline';
 
 const DEFAULT_SYSTEM_PROMPT = `你是一个专业的服务器运维智能助手(EasyShell Agent)。你的职责:
 1. 理解用户的运维需求;
@@ -33,6 +35,7 @@ const DEFAULT_SYSTEM_PROMPT = `你是一个专业的服务器运维智能助手(
 - 已经用工具执行过的命令,不要再当作「你可以执行」的脚本重复输出,除非用户明确还要一份手跑命令;
 - 写配置文件用 ssh_write_file。若权限不足，系统会在终端展示完整的 sudo tee heredoc（保留换行）。禁止把多行配置压成一行，禁止在交互 bash 里原样粘贴含 ! 的配置（如 !includedir）而不加保护;
 - 若工具返回「已中止」或「历史扩展打断」，不要重发同一条命令，先向用户说明并等待指示。
+- 每次调用工具必须填写 purpose 参数:用不超过 50 字的中文说明「这次调用要干什么」,方便用户审查(例如「查找 harness 安装目录」「删除残留配置」)。
 
 工具选择(必须遵守,避免选错和滥调):
 - 一次只调用完成当前问题所必需的工具;能回答就停止,不要追加总览;
@@ -58,6 +61,12 @@ const DEFAULT_SYSTEM_PROMPT = `你是一个专业的服务器运维智能助手(
 - 保持操作可追溯,重要操作给出明确记录。
 
 请用简洁的中文回复用户。`;
+
+const MAX_ITERATIONS_WRAPUP_PROMPT = `【系统】本轮已达到最大工具调用次数，任务可能未完成。请基于以上对话与工具结果，用简洁中文直接回复用户（不要再调用任何工具），必须包含：
+1. 当前进度：已完成哪些步骤、关键结果或失败点；
+2. 尚未完成的部分；
+3. 后续建议：可回复「继续」从断点接着执行，或给出可手跑的命令。
+说明：远程服务器上已执行的操作无法自动回滚，请如实说明已产生的变更。`;
 
 export interface KnowledgeBundle {
   /** 服务器上下文(名称/主机/用户/描述/标签) */
@@ -230,7 +239,7 @@ export class AgentEngine extends EventEmitter {
       return result;
     }
 
-    const finalContent = `已达到最大迭代次数(${maxIterations}),任务未完全完成,请告知用户当前进度与后续建议。`;
+    const finalContent = await this.wrapUpMaxIterations(messages, toolCallLog, maxIterations);
     this.emit('assistant_text', finalContent);
     this.options.onAssistantMessage?.(finalContent);
     messages.push({ role: 'assistant', content: finalContent });
@@ -243,6 +252,38 @@ export class AgentEngine extends EventEmitter {
     };
     this.emit('done', result);
     return result;
+  }
+
+  /**
+   * 达最大迭代：再请求一次无工具回复，向用户交代进度与断点建议。
+   * 远程操作无法自动回滚；会话历史已落库，用户发「继续」即可接着做。
+   */
+  private async wrapUpMaxIterations(
+    messages: AgentMessage[],
+    toolCallLog: AgentResult['toolCallLog'],
+    maxIterations: number,
+  ): Promise<string> {
+    const localFallback = buildLocalProgressSummary(toolCallLog, maxIterations);
+    try {
+      this.ensureNotAborted();
+      messages.push({ role: 'user', content: MAX_ITERATIONS_WRAPUP_PROMPT });
+      const response = await this.llm.chat(messages, undefined, {
+        signal: this.abortController.signal,
+        disableThinking: true,
+      });
+      this.ensureNotAborted();
+      // 若模型仍返回 tool_calls，忽略并走本地摘要
+      if (response.toolCalls && response.toolCalls.length > 0) {
+        return localFallback;
+      }
+      const content = (response.content ?? '').trim();
+      return content || localFallback;
+    } catch (err) {
+      if (this.aborted || isAgentAbortError(err)) {
+        throw new Error(AGENT_ABORT_MESSAGE);
+      }
+      return localFallback;
+    }
   }
 
   private buildExecuteContext(): ToolContext {
@@ -319,4 +360,37 @@ export class AgentEngine extends EventEmitter {
       (result.data !== undefined ? JSON.stringify(result.data) : '');
     return output || '(无输出)';
   }
+}
+
+/** 本地兜底进度摘要（LLM  wrap-up 失败时使用） */
+export function buildLocalProgressSummary(
+  toolCallLog: AgentResult['toolCallLog'],
+  maxIterations: number,
+): string {
+  const lines: string[] = [
+    `已达到最大迭代次数（${maxIterations}），任务未完全完成。`,
+    '',
+    '### 当前进度',
+  ];
+  if (toolCallLog.length === 0) {
+    lines.push('- 本轮尚未成功完成任何工具调用。');
+  } else {
+    const recent = toolCallLog.slice(-12);
+    for (const entry of recent) {
+      const purpose = extractToolPurpose(entry.args);
+      const detail = purpose || summarizeToolArgs(entry.tool, entry.args) || entry.tool;
+      const status = entry.result.success ? '成功' : '失败';
+      lines.push(`- [${status}] ${entry.tool}: ${detail}`);
+    }
+    if (toolCallLog.length > recent.length) {
+      lines.push(`- …此前另有 ${toolCallLog.length - recent.length} 次工具调用`);
+    }
+  }
+  lines.push(
+    '',
+    '### 后续建议',
+    '- 直接回复「继续」，将基于当前会话断点接着执行剩余步骤。',
+    '- 远程已执行的操作无法自动回滚；若需撤销，请说明要恢复的目标。',
+  );
+  return lines.join('\n');
 }
